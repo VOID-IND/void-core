@@ -4,7 +4,7 @@ import json
 import re
 from typing import Annotated, Literal, NoReturn, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 MAX_MANIFEST_BYTES = 64 * 1024
 IDENTIFIER = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
@@ -22,7 +22,17 @@ UiPath = Annotated[
 SchemaPath = Annotated[
     str, StringConstraints(pattern=rf"^schemas/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.json$", max_length=180)
 ]
-Title = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"\S")]
+
+
+def _database_text(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("text must not contain a NUL character")
+    return value
+
+
+Title = Annotated[
+    str, StringConstraints(min_length=1, max_length=80, pattern=r"\S"), AfterValidator(_database_text)
+]
 Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write"]
 
 
@@ -93,7 +103,9 @@ class ExtensionManifest(ManifestModel):
     publisher: Slug
     namespace: Slug
     name: Title
-    description: Annotated[str, StringConstraints(min_length=1, max_length=400, pattern=r"\S")]
+    description: Annotated[
+        str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
+    ]
     version: ReleaseVersion
     platformApi: PlatformCompatibility
     modules: Annotated[list[Contribution], Field(min_length=1, max_length=16)]
@@ -145,6 +157,8 @@ def validate_extension_manifest(document: object, *, platform_api_version: str) 
 
 def _reject_duplicate_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     fields = dict(pairs)
+    for key in fields:
+        key.encode("utf-8")
     if len(fields) != len(pairs):
         raise ValueError("manifest JSON contains duplicate fields")
     return fields
@@ -164,7 +178,7 @@ def parse_extension_manifest(raw: bytes, *, platform_api_version: str) -> Extens
             object_pairs_hook=_reject_duplicate_fields,
             parse_constant=_reject_non_json_number,
         )
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("manifest must be a valid UTF-8 JSON document") from exc
     return validate_extension_manifest(document, platform_api_version=platform_api_version)
 

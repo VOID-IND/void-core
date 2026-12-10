@@ -39,4 +39,4 @@
 | **EXT-001** | Declarative application manifest v1 and local validation | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Implemented` | — | Local CLI and server-side validator | Platform Phase 2 |
 | **DB-001** | Alembic ownership of Core schema | `docs/architecture/DATABASE_SCHEMA.md` | `Verified` | Runtime-managed Core tables | Alembic revision 0012 | Platform foundation |
 | **PERM-003** | Two-workspace isolation for Core project, search, MCP and chat paths | `docs/security/AUTHORIZATION.md` | `Verified` | Memberships, grants, chat | REST and MCP integration tests | Platform foundation |
-| **EXT-002** | Private registry, installation and consent | `docs/state/PLATFORM_ROADMAP.md` | `Planned` | Registry and installation tables | Scoped platform API | Platform Phase 3 |
+| **EXT-002** | Publisher ownership, immutable app versions and initial workspace consent | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Verified` | Publishers, apps, releases, offers and installations | Private registry REST API | Platform Phase 3 |

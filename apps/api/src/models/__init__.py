@@ -36,8 +36,21 @@ from src.models.chat import (
 )
 from src.models.push import PushSubscription, VapidKeyConfig
 
+from src.models.app_registry import (
+    AppPublisher,
+    RegistryApp,
+    RegistryAppVersion,
+    WorkspaceAppInstallation,
+    WorkspaceAppOffer,
+)
+
 __all__ = [
     "Base",
+    "AppPublisher",
+    "RegistryApp",
+    "RegistryAppVersion",
+    "WorkspaceAppInstallation",
+    "WorkspaceAppOffer",
     "SourceRecord",
     "ExtractedFact",
     "StickyNote",

@@ -57,9 +57,28 @@ async def get_current_user(
             )
         return pat_user
 
-    token = raw_token
+    return await _resolve_jwt_user(raw_token, db)
+
+
+async def get_current_access_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    """Require a human session bearer access token."""
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await _resolve_jwt_user(credentials.credentials, db, expected_type="access")
+
+
+async def _resolve_jwt_user(raw_token: str, db: AsyncSession, *, expected_type: str | None = None) -> User:
     try:
-        payload = decode_token(token)
+        payload = decode_token(raw_token)
+        if expected_type is not None and payload.get("type") != expected_type:
+            raise ValueError("Unexpected JWT type")
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

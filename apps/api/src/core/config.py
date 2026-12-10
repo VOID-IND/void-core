@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
+    PRIVATE_APP_REGISTRY_ENABLED: bool = False
 
     # Database
     # Default fallback to sqlite+aiosqlite for unit tests or local fallback, or Supabase PostgreSQL

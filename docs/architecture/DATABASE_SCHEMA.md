@@ -6,6 +6,10 @@ Alembic revision `0012_core_schema` adopts the 18 Core tables previously created
 
 Apply and verify migrations before starting the API with a DML-only role. This adoption revision has no automatic SQL downgrade because adopted tables may contain data that predates the migration. Use a pre-upgrade backup for database rollback.
 
+## Private registry
+
+Revision `0013_app_registry` adds publisher ownership, stable application keys, immutable versions, workspace offers and installation consent. The PostgreSQL release trigger prevents updates and deletes, including accidental cascades. An installation references both its workspace/version offer and app/version pair through composite foreign keys. Downgrading this revision drops the registry tables and their data. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

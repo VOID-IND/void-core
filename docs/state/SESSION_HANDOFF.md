@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Private app registry handoff · 2026-12-11
+
+- Local preview implements publisher ownership, append-only app versions, workspace-scoped release offers and consent for an exact manifest digest and permission set. Enable by setting `PRIVATE_APP_REGISTRY_ENABLED=true` after applying `0013_app_registry` locally. Default is disabled.
+- Sources are in `apps/api/src/{api/v1,models,schemas}/app_registry.py` and `apps/api/src/services/app_registry_service.py`. Migration, endpoint and authorization details are in [ADR 0009](../decisions/0009-private-app-registry-consent.md) and the [registry contract](../architecture/EXTENSION_ARCHITECTURE.md#private-registry-preview).
+- Verified 77 API tests with a DML-only role, including six registry integration tests. Revision 0013 upgraded cleanly, passed `alembic check`, and downgraded and reapplied on an empty registry. A separate concurrent transaction check covered publication, offers and competing installation approvals.
+- Next increment is reviewed artifact admission and installation lifecycle transitions, including update, consent on permission escalation, revocation and rollback rules. No production changes were made.
+
 ## Local Core baseline handoff · 2026-12-11
 
 - `0012_core_schema` adopts previously runtime-managed tables. Clean and historical-schema upgrades passed `alembic check` on disposable PostgreSQL 16. The historical replay preserved seeded Chat and Discover data. Restore a pre-upgrade backup for database rollback.

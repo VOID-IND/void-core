@@ -1,6 +1,6 @@
 # API CONTRACTS & ROUTE SPECIFICATION — VOID
 
-This document describes Core API design. The [extension contract](EXTENSION_ARCHITECTURE.md) is versioned independently and currently has a local validator. See the [platform audit](../state/PLATFORM_AUDIT.md) for differences between the Core specification and implementation.
+This document describes Core API design. The [extension contract](EXTENSION_ARCHITECTURE.md) is versioned independently and includes a local validator and [private registry preview](EXTENSION_ARCHITECTURE.md#private-registry-preview). See the [platform audit](../state/PLATFORM_AUDIT.md) for differences between the Core specification and implementation.
 
 ## 1. API Standards & Conventions
 
