@@ -10,6 +10,8 @@ Apply and verify migrations before starting the API with a DML-only role. This a
 
 Revision `0013_app_registry` adds publisher ownership, stable application keys, immutable versions, workspace offers and installation consent. The PostgreSQL release trigger prevents updates and deletes, including accidental cascades. An installation references both its workspace/version offer and app/version pair through composite foreign keys. Downgrading this revision drops the registry tables and their data. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
 
+Revision `0014_app_lifecycle` adds size-bounded verified package bytes, one-way artifact revocation, installation revisions and transition records. It preserves existing metadata-only installations as pending verification with no effective grant. Registry rows prevent downgrading across 0014 once artifact or transition data exists. Use a pre-upgrade backup for a populated rollback. [Artifact and lifecycle ADR](../decisions/0010-verified-artifacts-installation-lifecycle.md)
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

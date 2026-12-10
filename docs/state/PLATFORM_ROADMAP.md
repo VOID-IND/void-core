@@ -14,7 +14,7 @@ flowchart LR
     Host --> API["Scoped extension APIs"]
     API --> Core
     API --> DB
-    Registry -. later .-> Artifacts["Reviewed, immutable artifacts"]
+    Registry --> Artifacts["Verified declarative artifacts"]
     Artifacts -. later .-> Isolated["Isolated custom UI and runtime"]
     Core -. later .-> AI["Authorized AI tools and knowledge providers"]
 ```
@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- | --- |
 | 1 | 0 | Complete source audit, local baseline, dependency map, threat model and durable handoff. |
 | 2 | 1, 2 | Preserve private Core and document repository boundaries. Start manifest validation and stable vocabulary in this monorepo. A sample validates and unsupported fields, scopes, paths, runtimes and contributions fail closed. Hosted changes require authenticated verification. |
-| 3 | 3, 5 | Local publisher ownership, immutable manifest versions, workspace offers and first-install consent are implemented. Add verified artifact references, update and revocation, scoped runtime identity and lifecycle audit history. Prove permission escalation, rollback eligibility and revocation with two-workspace tests. |
+| 3 | 3, 5 | Local publisher ownership, immutable manifest versions, workspace offers and first-install consent are implemented. Verified declarative packages and the local update, consent, revocation and rollback lifecycle are implemented. Add independent build provenance, scoped runtime identity and distribution review before external onboarding. |
 | 4 | 4, 5 | Add schema-validated JSONB collections keyed by installation. Enforce composite ownership, bounded query operators, cursor pagination, quotas and concurrency. Test mismatched ownership, backup/restore and uninstall retention. |
 | 5 | 6, 7, 8 | Deliver the declarative workspace page/project tab and VDK local workflow on the existing host. Validate authenticated context, storage writes, safe updates, disable/uninstall and credential revocation from a clean sample repository. |
 | 6 | 6, 8, 14 | Add the reviewed isolated custom UI boundary and a minimal Canvas reference application using the same SDK, storage and consent APIs. Evaluate dependency licensing, permissions and export before expanding to multiplayer. |

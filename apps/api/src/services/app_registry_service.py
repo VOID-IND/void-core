@@ -1,24 +1,35 @@
 """Private publisher, release, and workspace consent operations."""
 
+from datetime import datetime, timezone
 from hashlib import sha256
-import json
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from src.models.app_registry import (
     AppPublisher,
     RegistryApp,
+    RegistryAppArtifact,
     RegistryAppVersion,
     WorkspaceAppInstallation,
     WorkspaceAppOffer,
+    WorkspaceInstallationEvent,
 )
 from src.models.user import User
-from src.schemas.app_registry import PublisherCreate, WorkspaceInstallationCreate
+from src.schemas.app_registry import (
+    PublisherCreate,
+    ReleaseTarget,
+    WorkspaceInstallationCreate,
+    WorkspaceInstallationTransition,
+    WorkspaceScopeConsent,
+)
 from src.schemas.extension_manifest import ExtensionManifest
+from src.services.app_artifact import canonical_json, verify_artifact
 from src.services.authorization_service import AuthorizationService
 
 
@@ -73,7 +84,7 @@ class AppRegistryService:
             raise HTTPException(status_code=403, detail="Manifest publisher and namespace must match the publisher.")
 
         manifest_data = manifest.model_dump(mode="json")
-        manifest_bytes = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        manifest_bytes = canonical_json(manifest_data)
         digest = sha256(manifest_bytes).hexdigest()
 
         await self.db.execute(
@@ -119,11 +130,7 @@ class AppRegistryService:
             query = query.where(RegistryAppVersion.id < before)
         return list(await self.db.scalars(query.order_by(RegistryAppVersion.id.desc()).limit(limit)))
 
-    async def offer(
-        self, actor: User, publisher_id: UUID, version_id: UUID, workspace_id: UUID
-    ) -> tuple[WorkspaceAppOffer, RegistryAppVersion]:
-        await self._owned_publisher(actor, publisher_id)
-        await self.auth.assert_capability(actor, workspace_id, "workspace.read")
+    async def _publisher_release(self, publisher_id: UUID, version_id: UUID) -> RegistryAppVersion:
         release = await self.db.scalar(
             select(RegistryAppVersion)
             .join(RegistryApp, RegistryApp.id == RegistryAppVersion.app_id)
@@ -131,6 +138,15 @@ class AppRegistryService:
         )
         if release is None:
             raise HTTPException(status_code=404, detail="Application version not found.")
+
+        return release
+
+    async def offer(
+        self, actor: User, publisher_id: UUID, version_id: UUID, workspace_id: UUID
+    ) -> tuple[WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact | None]:
+        await self._owned_publisher(actor, publisher_id)
+        await self.auth.assert_capability(actor, workspace_id, "workspace.read")
+        release = await self._publisher_release(publisher_id, version_id)
 
         await self.db.execute(
             insert(WorkspaceAppOffer)
@@ -144,26 +160,69 @@ class AppRegistryService:
                 )
             )
         ).one()
-        return offer, release
+        artifact = await self.db.scalar(
+            select(RegistryAppArtifact).where(RegistryAppArtifact.version_id == release.id)
+        )
+        return offer, release, artifact
+
+    async def admit_artifact(
+        self, actor: User, publisher_id: UUID, version_id: UUID, raw: bytes,
+        expected_digest: str, platform_api_version: str,
+    ) -> RegistryAppArtifact:
+        await self._owned_publisher(actor, publisher_id)
+        release = await self._publisher_release(publisher_id, version_id)
+        try:
+            verified = await run_in_threadpool(
+                verify_artifact, raw, expected_digest, release.manifest_digest, platform_api_version
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        await self.db.execute(
+            insert(RegistryAppArtifact)
+            .values(
+                version_id=version_id, digest=verified.digest,
+                storage_digest=verified.storage_digest, payload=raw,
+            )
+            .on_conflict_do_nothing(constraint="uq_registry_artifact_release")
+        )
+        artifact = (
+            await self.db.scalars(select(RegistryAppArtifact).where(RegistryAppArtifact.version_id == version_id))
+        ).one()
+        if artifact.digest != verified.digest:
+            raise HTTPException(status_code=409, detail="This release already has a different verified artifact.")
+        if artifact.revoked_at is not None:
+            raise HTTPException(status_code=409, detail="This release artifact has been revoked.")
+        return artifact
+
+    async def revoke_artifact(self, actor: User, publisher_id: UUID, version_id: UUID) -> RegistryAppArtifact:
+        await self._owned_publisher(actor, publisher_id)
+        await self._publisher_release(publisher_id, version_id)
+        artifact = await self.db.scalar(
+            select(RegistryAppArtifact).where(RegistryAppArtifact.version_id == version_id).with_for_update()
+        )
+        if artifact is None:
+            raise HTTPException(status_code=404, detail="Verified artifact not found.")
+        if artifact.revoked_at is None:
+            artifact.revoked_at = datetime.now(timezone.utc)
+        return artifact
 
     async def list_offers(
         self, actor: User, workspace_id: UUID, before: UUID | None, limit: int
-    ) -> list[tuple[WorkspaceAppOffer, RegistryAppVersion]]:
+    ) -> list[tuple[WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact | None]]:
         await self._require_workspace_manager(actor, workspace_id)
         query = (
-            select(WorkspaceAppOffer, RegistryAppVersion)
+            select(WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact)
             .join(RegistryAppVersion, RegistryAppVersion.id == WorkspaceAppOffer.version_id)
+            .outerjoin(RegistryAppArtifact, RegistryAppArtifact.version_id == RegistryAppVersion.id)
             .where(WorkspaceAppOffer.workspace_id == workspace_id)
         )
         if before is not None:
             query = query.where(WorkspaceAppOffer.id < before)
         rows = await self.db.execute(query.order_by(WorkspaceAppOffer.id.desc()).limit(limit))
-        return [(offer, release) for offer, release in rows]
+        return [(offer, release, artifact) for offer, release, artifact in rows]
 
-    async def install(
-        self, actor: User, workspace_id: UUID, payload: WorkspaceInstallationCreate
-    ) -> WorkspaceAppInstallation:
-        await self._require_workspace_manager(actor, workspace_id)
+    async def _offered_release(self, workspace_id: UUID, payload: ReleaseTarget) -> RegistryAppVersion:
         release = await self.db.scalar(
             select(RegistryAppVersion)
             .join(WorkspaceAppOffer, WorkspaceAppOffer.version_id == RegistryAppVersion.id)
@@ -171,39 +230,215 @@ class AppRegistryService:
         )
         if release is None:
             raise HTTPException(status_code=404, detail="No offer for this version in the workspace.")
+        if release.manifest_digest != payload.manifest_digest:
+            raise HTTPException(status_code=409, detail="Manifest digest does not match the offered release.")
+        return release
 
-        approved_scopes = sorted(ExtensionManifest.model_validate(release.manifest).permissions.scopes)
-        if release.manifest_digest != payload.manifest_digest or approved_scopes != sorted(payload.approved_scopes):
-            raise HTTPException(status_code=409, detail="Consent must match the exact release digest and requested scopes.")
+    async def _verified_artifact(self, payload: ReleaseTarget) -> RegistryAppArtifact:
+        artifact = await self.db.scalar(
+            select(RegistryAppArtifact)
+            .where(
+                RegistryAppArtifact.version_id == payload.version_id,
+                RegistryAppArtifact.digest == payload.artifact_digest,
+            )
+            .with_for_update(read=True)
+        )
+        if artifact is None or artifact.revoked_at is not None:
+            raise HTTPException(status_code=409, detail="The offered artifact is unverified or revoked.")
+        return artifact
 
-        await self.db.execute(
+    @staticmethod
+    def _scopes(release: RegistryAppVersion) -> list[str]:
+        return sorted(ExtensionManifest.model_validate(release.manifest).permissions.scopes)
+
+    @staticmethod
+    def _check_approval(scopes: list[str], approval: WorkspaceScopeConsent) -> None:
+        if scopes != sorted(approval.approved_scopes):
+            raise HTTPException(status_code=409, detail="Consent must match the exact requested scopes.")
+
+    def _record_event(
+        self, installation: WorkspaceAppInstallation, actor: User, action: str, *, fresh_consent: bool = False
+    ) -> None:
+        self.db.add(WorkspaceInstallationEvent(
+            workspace_id=installation.workspace_id,
+            installation_id=installation.id,
+            version_id=installation.version_id,
+            artifact_digest=installation.artifact_digest,
+            revision=installation.revision,
+            approved_scopes=list(installation.approved_scopes),
+            actor_id=actor.id,
+            action=action,
+            fresh_consent=fresh_consent,
+        ))
+
+    async def install(
+        self, actor: User, workspace_id: UUID, payload: WorkspaceInstallationCreate
+    ) -> WorkspaceAppInstallation:
+        await self._require_workspace_manager(actor, workspace_id)
+        release = await self._offered_release(workspace_id, payload)
+        approved_scopes = self._scopes(release)
+        self._check_approval(approved_scopes, payload)
+        # Establish the installation row before taking the artifact lock in every lifecycle path.
+        created = await self.db.scalar(
             insert(WorkspaceAppInstallation)
             .values(
-                workspace_id=workspace_id,
-                app_id=release.app_id,
-                version_id=release.id,
-                approved_scopes=approved_scopes,
-                consented_by=actor.id,
+                workspace_id=workspace_id, app_id=release.app_id, version_id=release.id,
+                approved_scopes=approved_scopes, consented_by=actor.id,
             )
             .on_conflict_do_nothing(constraint="uq_workspace_installed_app")
+            .returning(WorkspaceAppInstallation)
         )
-        installation = (
-            await self.db.scalars(
-                select(WorkspaceAppInstallation).where(
-                    WorkspaceAppInstallation.workspace_id == workspace_id,
-                    WorkspaceAppInstallation.app_id == release.app_id,
+        installation = created
+        if installation is None:
+            installation = (
+                await self.db.scalars(
+                    select(WorkspaceAppInstallation)
+                    .where(
+                        WorkspaceAppInstallation.workspace_id == workspace_id,
+                        WorkspaceAppInstallation.app_id == release.app_id,
+                    )
+                    .with_for_update()
+                )
+            ).one()
+        if installation.status == "revoked" or installation.version_id != release.id:
+            raise HTTPException(status_code=409, detail="The app has a different or revoked installation.")
+        artifact = await self._verified_artifact(payload)
+        if installation.status == "pending_verification":
+            installation.artifact_digest = artifact.digest
+            installation.status = "active"
+            installation.revision += 1
+            installation.approved_scopes = approved_scopes
+            installation.consented_by = actor.id
+            self._record_event(installation, actor, "install" if created is not None else "verify", fresh_consent=True)
+        return installation
+
+    async def _locked_installation(
+        self, actor: User, workspace_id: UUID, installation_id: UUID, expected_revision: int
+    ) -> WorkspaceAppInstallation:
+        await self._require_workspace_manager(actor, workspace_id)
+        installation = await self.db.scalar(
+            select(WorkspaceAppInstallation)
+            .where(WorkspaceAppInstallation.workspace_id == workspace_id, WorkspaceAppInstallation.id == installation_id)
+            .with_for_update()
+        )
+        if installation is None:
+            raise HTTPException(status_code=404, detail="Installation not found.")
+        if installation.revision != expected_revision:
+            raise HTTPException(status_code=409, detail="Installation revision is stale.")
+        return installation
+
+    async def transition(
+        self, actor: User, workspace_id: UUID, installation_id: UUID,
+        payload: WorkspaceInstallationTransition, action: Literal["update", "rollback"],
+    ) -> WorkspaceAppInstallation:
+        installation = await self._locked_installation(actor, workspace_id, installation_id, payload.expected_revision)
+        if installation.status != "active":
+            raise HTTPException(status_code=409, detail="Only a verified active installation can change versions.")
+        release = await self._offered_release(workspace_id, payload)
+        if release.app_id != installation.app_id or release.id == installation.version_id:
+            raise HTTPException(status_code=409, detail="Target must be a different version of the installed app.")
+        artifact = await self._verified_artifact(payload)
+
+        if action == "update":
+            current_version = await self.db.scalar(
+                select(RegistryAppVersion.version).where(RegistryAppVersion.id == installation.version_id)
+            )
+            target_key = tuple(map(int, release.version.split(".")))
+            if current_version is None or target_key <= tuple(map(int, current_version.split("."))):
+                raise HTTPException(
+                    status_code=409, detail="Update requires a newer release. Use rollback for a previous release."
+                )
+        else:
+            previous = await self.db.scalar(
+                select(WorkspaceInstallationEvent.id)
+                .where(
+                    WorkspaceInstallationEvent.workspace_id == workspace_id,
+                    WorkspaceInstallationEvent.installation_id == installation.id,
+                    WorkspaceInstallationEvent.version_id == release.id,
+                    WorkspaceInstallationEvent.artifact_digest == artifact.digest,
+                    WorkspaceInstallationEvent.action.in_(("install", "verify", "update", "rollback")),
+                )
+                .limit(1)
+            )
+            if previous is None:
+                raise HTTPException(status_code=409, detail="Rollback requires a previously activated artifact.")
+            current_schema = await self.db.scalar(
+                select(RegistryAppArtifact.storage_digest).where(
+                    RegistryAppArtifact.version_id == installation.version_id,
+                    RegistryAppArtifact.digest == installation.artifact_digest,
                 )
             )
-        ).one()
-        if installation.version_id != release.id:
-            raise HTTPException(status_code=409, detail="A different version is already installed in this workspace.")
+            if current_schema != artifact.storage_digest:
+                raise HTTPException(status_code=409, detail="Rollback requires unchanged storage schemas.")
+
+        scopes = self._scopes(release)
+        added = sorted(set(scopes) - set(installation.approved_scopes))
+        if added and payload.approval is None:
+            raise HTTPException(status_code=409, detail={"code": "FRESH_CONSENT_REQUIRED", "added_scopes": added})
+        if payload.approval is not None:
+            self._check_approval(scopes, payload.approval)
+            installation.consented_by = actor.id
+
+        installation.version_id = release.id
+        installation.artifact_digest = artifact.digest
+        installation.approved_scopes = scopes
+        installation.revision += 1
+        self._record_event(installation, actor, action, fresh_consent=payload.approval is not None)
         return installation
+
+    async def revoke_installation(
+        self, actor: User, workspace_id: UUID, installation_id: UUID, expected_revision: int
+    ) -> tuple[WorkspaceAppInstallation, bool]:
+        installation = await self._locked_installation(actor, workspace_id, installation_id, expected_revision)
+        if installation.status != "revoked":
+            installation.status = "revoked"
+            installation.approved_scopes = []
+            installation.revision += 1
+            self._record_event(installation, actor, "revoke")
+        revoked_at = await self.db.scalar(
+            select(RegistryAppArtifact.revoked_at).where(
+                RegistryAppArtifact.version_id == installation.version_id,
+                RegistryAppArtifact.digest == installation.artifact_digest,
+            )
+        )
+        return installation, revoked_at is not None
 
     async def list_installations(
         self, actor: User, workspace_id: UUID, before: UUID | None, limit: int
-    ) -> list[WorkspaceAppInstallation]:
+    ) -> list[tuple[WorkspaceAppInstallation, bool]]:
         await self._require_workspace_manager(actor, workspace_id)
-        query = select(WorkspaceAppInstallation).where(WorkspaceAppInstallation.workspace_id == workspace_id)
+        query = (
+            select(WorkspaceAppInstallation, RegistryAppArtifact.revoked_at.is_not(None))
+            .outerjoin(
+                RegistryAppArtifact,
+                and_(
+                    RegistryAppArtifact.version_id == WorkspaceAppInstallation.version_id,
+                    RegistryAppArtifact.digest == WorkspaceAppInstallation.artifact_digest,
+                ),
+            )
+            .where(WorkspaceAppInstallation.workspace_id == workspace_id)
+        )
         if before is not None:
             query = query.where(WorkspaceAppInstallation.id < before)
-        return list(await self.db.scalars(query.order_by(WorkspaceAppInstallation.id.desc()).limit(limit)))
+        rows = await self.db.execute(query.order_by(WorkspaceAppInstallation.id.desc()).limit(limit))
+        return [(installation, revoked) for installation, revoked in rows]
+
+    async def installation_events(
+        self, actor: User, workspace_id: UUID, installation_id: UUID, before: int | None, limit: int,
+    ) -> list[WorkspaceInstallationEvent]:
+        await self._require_workspace_manager(actor, workspace_id)
+        exists = await self.db.scalar(
+            select(WorkspaceAppInstallation.id).where(
+                WorkspaceAppInstallation.workspace_id == workspace_id,
+                WorkspaceAppInstallation.id == installation_id,
+            )
+        )
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Installation not found.")
+        query = select(WorkspaceInstallationEvent).where(
+            WorkspaceInstallationEvent.workspace_id == workspace_id,
+            WorkspaceInstallationEvent.installation_id == installation_id,
+        )
+        if before is not None:
+            query = query.where(WorkspaceInstallationEvent.revision < before)
+        return list(await self.db.scalars(query.order_by(WorkspaceInstallationEvent.revision.desc()).limit(limit)))

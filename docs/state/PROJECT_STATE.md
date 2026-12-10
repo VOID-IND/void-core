@@ -8,6 +8,8 @@
 - Added two-workspace coverage for project and search visibility, private identities, MCP, chat, attachments and revocation. The local API suite passed 71 tests with a DML-only PostgreSQL role. Extension storage, runtime and marketplace endpoints remain planned.
 - Added a disabled-by-default private registry preview in `0013_app_registry`. Verified publisher ownership, immutable release manifests, private workspace offers and digest/scope-bound installation consent on disposable PostgreSQL. See [registry API](../architecture/EXTENSION_ARCHITECTURE.md#private-registry-preview).
 
+- Added revision `0014_app_lifecycle` for verified declarative packages and workspace installation transitions. Verified clean and legacy upgrades with `alembic check` and tested permission escalation, revision conflicts, revocation and eligible rollback on local PostgreSQL.
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10

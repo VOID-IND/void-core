@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Artifact and installation lifecycle handoff · 2026-12-11
+
+- Revision `0014_app_lifecycle` adds immutable verified declarative ZIP artifacts, installation revision checks and transition records. Legacy installations retain their identity and enter pending verification until reconsented against a verified artifact.
+- Local API supports updates, fresh approval for scope increases in either direction, both workspace and publisher artifact revocation, and rollback only to an eligible activated version with the same storage contract. See [ADR 0010](../decisions/0010-verified-artifacts-installation-lifecycle.md).
+- Disposable PostgreSQL clean and populated upgrades passed `alembic check`. Empty-registry downgrade and re-upgrade passed. Full API suite passed 81 tests using a restricted DML-only role. Independent concurrent updates yielded one committed revision and one stale-request rejection. No production changes were made.
+- Next slice can build artifact review/provenance and authorized extension runtime or storage on these verified release pins. Keep signing, execution, and any hosted rollout gated separately.
+
 ## Private app registry handoff · 2026-12-11
 
 - Local preview implements publisher ownership, append-only app versions, workspace-scoped release offers and consent for an exact manifest digest and permission set. Enable by setting `PRIVATE_APP_REGISTRY_ENABLED=true` after applying `0013_app_registry` locally. Default is disabled.

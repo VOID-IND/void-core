@@ -2,9 +2,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 from uuid import UUID, uuid4
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 import pytest_asyncio
@@ -15,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from src.core.config import settings
 from src.core.security import create_access_token, create_mcp_oauth_access_token, create_refresh_token
 from src.models import User, Workspace, WorkspaceMembership
-from src.models.app_registry import RegistryAppVersion, WorkspaceAppInstallation
+from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 
 ROOT = "/api/v1/app-registry"
 MANIFEST_SAMPLE = Path(__file__).resolve().parents[3] / "packages/app-specification/examples/notes.manifest.json"
@@ -45,6 +47,20 @@ class RegistryFixture:
             f"{ROOT}/publishers/{publisher_id}/versions",
             headers=session_headers(actor or self.publisher),
             json=manifest,
+        )
+
+    async def upload(
+        self, publisher_id: str, release_id: str, raw: bytes, *,
+        digest: str | None = None, actor: User | None = None,
+    ) -> Response:
+        return await self.client.put(
+            f"{ROOT}/publishers/{publisher_id}/versions/{release_id}/artifact",
+            headers={
+                **session_headers(actor or self.publisher),
+                "Content-Type": "application/zip",
+                "X-Artifact-SHA256": digest or sha256(raw).hexdigest(),
+            },
+            content=raw,
         )
 
     async def offer(self, publisher_id: str, release_id: str, workspace: Workspace | None = None) -> Response:
@@ -111,13 +127,35 @@ def data(response: Response, status: int = 200):
     return response.json()["data"]
 
 
-def consent_for(release: dict) -> dict:
+def package_for(manifest: dict, files: dict[str, dict] | None = None) -> bytes:
+    objects = {"manifest.json": manifest}
+    objects.update({module["entry"]: {} for module in manifest["modules"]})
+    objects.update({collection["schemaPath"]: {"type": "object"} for collection in manifest["storage"]["collections"]})
+    objects.update(files or {})
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        for path, document in objects.items():
+            archive.writestr(ZipInfo(path), json.dumps(document))
+    return buf.getvalue()
+
+
+def consent_for(release: dict, artifact: dict) -> dict:
     return {
         "version_id": release["id"],
         "manifest_digest": release["manifest_digest"],
+        "artifact_digest": artifact["digest"],
         "approved_scopes": release["manifest"]["permissions"]["scopes"],
         "consent": "approve",
     }
+
+
+def transition_for(release: dict, artifact: dict, installation: dict, *, approve: bool = False) -> dict:
+    target = consent_for(release, artifact)
+    approval = {key: target.pop(key) for key in ("approved_scopes", "consent")}
+    target["expected_revision"] = installation["revision"]
+    if approve:
+        target["approval"] = approval
+    return target
 
 
 async def test_registry_is_disabled_without_explicit_configuration(registry, monkeypatch):
@@ -223,7 +261,8 @@ async def test_workspace_offer_and_consent_do_not_cross_tenants(registry, regist
     second_offers = registry.workspace_path(registry.second_workspace, "offers")
     admin = session_headers(registry.administrator)
     second_admin = session_headers(registry.second_owner)
-    consent = consent_for(release)
+    artifact = data(await registry.upload(publisher["id"], release["id"], package_for(registry_manifest)))
+    consent = consent_for(release, artifact)
 
     assert (await registry.offer(publisher["id"], release["id"], registry.second_workspace)).status_code == 403
     assert (await registry.client.post(workspace_path, headers=admin, json=consent)).status_code == 404
@@ -273,8 +312,9 @@ async def test_workspace_offer_and_consent_do_not_cross_tenants(registry, regist
     new_manifest["version"] = "0.2.0"
     new_manifest["permissions"]["scopes"].remove("storage:write")
     new_release = data(await registry.publish(publisher["id"], new_manifest))
+    new_artifact = data(await registry.upload(publisher["id"], new_release["id"], package_for(new_manifest)))
     data(await registry.offer(publisher["id"], new_release["id"]))
-    assert (await registry.client.post(workspace_path, headers=admin, json=consent_for(new_release))).status_code == 409
+    assert (await registry.client.post(workspace_path, headers=admin, json=consent_for(new_release, new_artifact))).status_code == 409
     assert data(await registry.client.get(workspace_path, headers=admin)) == [installed]
     assert data(await registry.client.get(second_path, headers=second_admin)) == []
 
@@ -288,9 +328,170 @@ async def test_zero_scope_installation_still_requires_explicit_consent(registry,
     data(await registry.offer(publisher["id"], release["id"]))
     admin = session_headers(registry.administrator)
     workspace_path = registry.workspace_path(registry.workspace, "installations")
-    consent = consent_for(release)
+    artifact = data(await registry.upload(publisher["id"], release["id"], package_for(registry_manifest)))
+    consent = consent_for(release, artifact)
     implicit = {key: value for key, value in consent.items() if key != "consent"}
     assert (await registry.client.post(workspace_path, headers=admin, json=implicit)).status_code == 422
     added_scope = dict(consent, approved_scopes=["storage:write"])
     assert (await registry.client.post(workspace_path, headers=admin, json=added_scope)).status_code == 409
     assert data(await registry.client.post(workspace_path, headers=admin, json=consent))["approved_scopes"] == []
+
+
+async def test_artifact_verification_binds_bytes_and_release_manifest(registry, registry_manifest, db_sessions):
+    publisher = data(await registry.create_publisher(), 201)
+    release = data(await registry.publish(publisher["id"], registry_manifest))
+    pub_id, release_id = publisher["id"], release["id"]
+    raw = package_for(registry_manifest)
+    assert (await registry.upload(pub_id, release_id, raw, actor=registry.member)).status_code == 404
+    assert (await registry.upload(pub_id, release_id, raw, digest="0" * 64)).status_code == 422
+    assert (await registry.upload(pub_id, release_id, b"ordinary non-ZIP data")).status_code == 422
+    assert (await registry.upload(pub_id, release_id, raw + b" " * (512 * 1024))).status_code == 413
+    changed_manifest = package_for(dict(registry_manifest, name="Different metadata"))
+    assert (await registry.upload(pub_id, release_id, changed_manifest)).status_code == 422
+    extra_member = package_for(registry_manifest, {"ui/undeclared.json": {}})
+    assert (await registry.upload(pub_id, release_id, extra_member)).status_code == 422
+
+    offer = data(await registry.offer(pub_id, release_id))
+    workspace_path = registry.workspace_path(registry.workspace, "installations")
+    admin = session_headers(registry.administrator)
+    unverified = consent_for(release, {"digest": sha256(raw).hexdigest()})
+    assert (await registry.client.post(workspace_path, headers=admin, json=unverified)).status_code == 409
+    assert offer["artifact"] is None
+
+    artifact = data(await registry.upload(pub_id, release_id, raw))
+    assert artifact["digest"] == sha256(raw).hexdigest()
+    assert data(await registry.upload(pub_id, release_id, raw)) == artifact
+    modified = package_for(registry_manifest, {registry_manifest["modules"][0]["entry"]: {"title": "Other content"}})
+    assert (await registry.upload(pub_id, release_id, modified)).status_code == 409
+
+    async with db_sessions() as db:
+        with pytest.raises(IntegrityError, match="Verified registry artifacts are immutable"):
+            await db.execute(
+                update(RegistryAppArtifact).where(RegistryAppArtifact.version_id == UUID(release_id)).values(payload=modified)
+            )
+        await db.rollback()
+
+    installed = data(await registry.client.post(workspace_path, headers=admin, json=consent_for(release, artifact)))
+    assert installed["artifact_digest"] == artifact["digest"]
+    assert installed["status"] == "active"
+
+
+async def test_update_and_rollback_require_fresh_consent_for_added_scopes(registry, registry_manifest):
+    publisher = data(await registry.create_publisher(), 201)
+    initial = deepcopy(registry_manifest)
+    initial["permissions"]["scopes"].remove("storage:write")
+    initial_release, initial_artifact = await offered_package(registry, publisher, initial)
+    expanded = dict(registry_manifest, version="0.2.0")
+    expanded_release, expanded_artifact = await offered_package(registry, publisher, expanded)
+    reduced_release, reduced_artifact = await offered_package(registry, publisher, dict(initial, version="0.3.0"))
+
+    admin = session_headers(registry.administrator)
+    path = registry.workspace_path(registry.workspace, "installations")
+    installed = data(await registry.client.post(path, headers=admin, json=consent_for(initial_release, initial_artifact)))
+    endpoint = f"{path}/{installed['id']}"
+    upgrade = transition_for(expanded_release, expanded_artifact, installed)
+    no_consent = await registry.client.post(f"{endpoint}/update", headers=admin, json=upgrade)
+    assert no_consent.status_code == 409
+    assert no_consent.json()["detail"] == {"code": "FRESH_CONSENT_REQUIRED", "added_scopes": ["storage:write"]}
+    assert data(await registry.client.get(path, headers=admin)) == [installed]
+
+    approved = transition_for(expanded_release, expanded_artifact, installed, approve=True)
+    incorrect = dict(approved, approval={"approved_scopes": ["projects:read"], "consent": "approve"})
+    assert (await registry.client.post(f"{endpoint}/update", headers=admin, json=incorrect)).status_code == 409
+    enlarged = data(await registry.client.post(f"{endpoint}/update", headers=admin, json=approved))
+    assert enlarged["revision"] == installed["revision"] + 1
+    assert enlarged["artifact_digest"] == expanded_artifact["digest"]
+    assert (await registry.client.post(f"{endpoint}/update", headers=admin, json=approved)).status_code == 409
+
+    reduced_target = transition_for(reduced_release, reduced_artifact, enlarged)
+    reduced = data(await registry.client.post(f"{endpoint}/update", headers=admin, json=reduced_target))
+    assert "storage:write" not in reduced["approved_scopes"]
+    rollback = transition_for(expanded_release, expanded_artifact, reduced)
+    assert (await registry.client.post(f"{endpoint}/rollback", headers=admin, json=rollback)).status_code == 409
+    rollback["approval"] = approved["approval"]
+    restored = data(await registry.client.post(f"{endpoint}/rollback", headers=admin, json=rollback))
+    assert restored["id"] == installed["id"]
+    assert restored["version_id"] == expanded_release["id"]
+    events = data(await registry.client.get(f"{endpoint}/events", headers=admin))
+    assert [event["action"] for event in events] == ["rollback", "update", "update", "install"]
+    assert [event["fresh_consent"] for event in events] == [True, False, True, True]
+
+
+async def offered_package(registry, publisher, manifest, files=None):
+    release = data(await registry.publish(publisher["id"], manifest))
+    artifact = data(await registry.upload(publisher["id"], release["id"], package_for(manifest, files)))
+    data(await registry.offer(publisher["id"], release["id"]))
+    return release, artifact
+
+
+async def test_rollback_and_revocation_enforce_history_schemas_and_tenant_scope(registry, registry_manifest):
+    publisher = data(await registry.create_publisher(), 201)
+    old_release, old_artifact = await offered_package(registry, publisher, registry_manifest)
+    changed = dict(registry_manifest, version="0.2.0")
+    path_schema = registry_manifest["storage"]["collections"][0]["schemaPath"]
+    new_release, new_artifact = await offered_package(
+        registry, publisher, changed, {path_schema: {"type": "object", "required": ["title"]}},
+    )
+    never_release, never_artifact = await offered_package(registry, publisher, dict(changed, version="0.3.0"))
+    admin = session_headers(registry.administrator)
+    path = registry.workspace_path(registry.workspace, "installations")
+    installed = data(await registry.client.post(path, headers=admin, json=consent_for(old_release, old_artifact)))
+    endpoint = f"{path}/{installed['id']}"
+    unvisited = transition_for(never_release, never_artifact, installed)
+    assert (await registry.client.post(f"{endpoint}/rollback", headers=admin, json=unvisited)).status_code == 409
+
+    upgraded = data(await registry.client.post(
+        f"{endpoint}/update", headers=admin, json=transition_for(new_release, new_artifact, installed)
+    ))
+    rollback = transition_for(old_release, old_artifact, upgraded)
+    blocked = await registry.client.post(f"{endpoint}/rollback", headers=admin, json=rollback)
+    assert blocked.status_code == 409 and "storage schemas" in blocked.json()["detail"]
+
+    artifact_revoke = f"{ROOT}/publishers/{publisher['id']}/versions/{old_release['id']}/artifact/revoke"
+    assert (await registry.client.post(artifact_revoke, headers=admin)).status_code == 404
+    publisher_headers = session_headers(registry.publisher)
+    assert data(await registry.client.post(artifact_revoke, headers=publisher_headers))["revoked_at"]
+    blocked = await registry.client.post(f"{endpoint}/rollback", headers=admin, json=rollback)
+    assert blocked.status_code == 409 and "revoked" in blocked.json()["detail"]
+
+    wrong_endpoint = f"{registry.workspace_path(registry.second_workspace, 'installations')}/{installed['id']}"
+    revoke = {"expected_revision": upgraded["revision"]}
+    assert (await registry.client.post(f"{wrong_endpoint}/revoke", headers=session_headers(registry.second_owner), json=revoke)).status_code == 404
+    assert (await registry.client.post(f"{endpoint}/revoke", headers=session_headers(registry.member), json=revoke)).status_code == 403
+
+    active_artifact_revoke = f"{ROOT}/publishers/{publisher['id']}/versions/{new_release['id']}/artifact/revoke"
+    data(await registry.client.post(active_artifact_revoke, headers=publisher_headers))
+    blocked_installation = data(await registry.client.get(path, headers=admin))[0]
+    assert blocked_installation["artifact_revoked"] is True
+    assert blocked_installation["effective_scopes"] == []
+
+    revoked = data(await registry.client.post(f"{endpoint}/revoke", headers=admin, json=revoke))
+    assert revoked["status"] == "revoked" and revoked["approved_scopes"] == []
+    assert revoked["artifact_revoked"] is True and revoked["effective_scopes"] == []
+    assert (await registry.client.post(f"{endpoint}/update", headers=admin,
+                                     json=transition_for(never_release, never_artifact, revoked))).status_code == 409
+    assert (await registry.client.post(path, headers=admin, json=consent_for(old_release, old_artifact))).status_code == 409
+    events = data(await registry.client.get(f"{endpoint}/events", headers=admin))
+    assert events[0]["action"] == "revoke" and events[0]["approved_scopes"] == []
+
+
+async def test_legacy_installation_requires_verified_artifact_and_reconsent(registry, registry_manifest, db_sessions):
+    publisher = data(await registry.create_publisher(), 201)
+    release = data(await registry.publish(publisher["id"], registry_manifest))
+    data(await registry.offer(publisher["id"], release["id"]))
+    async with db_sessions() as db:
+        legacy = WorkspaceAppInstallation(
+            workspace_id=registry.workspace.id, app_id=UUID(release["app_id"]), version_id=UUID(release["id"]),
+            approved_scopes=registry_manifest["permissions"]["scopes"], consented_by=registry.administrator.id,
+        )
+        db.add(legacy)
+        await db.commit()
+    path = registry.workspace_path(registry.workspace, "installations")
+    admin = session_headers(registry.administrator)
+    prior = data(await registry.client.get(path, headers=admin))[0]
+    assert prior["status"] == "pending_verification" and prior["artifact_digest"] is None
+    artifact = data(await registry.upload(publisher["id"], release["id"], package_for(registry_manifest)))
+    bound = data(await registry.client.post(path, headers=admin, json=consent_for(release, artifact)))
+    assert bound["id"] == prior["id"]
+    assert bound["artifact_digest"] == artifact["digest"]
+    assert data(await registry.client.get(f"{path}/{bound['id']}/events", headers=admin))[0]["action"] == "verify"

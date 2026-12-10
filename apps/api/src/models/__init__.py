@@ -39,18 +39,22 @@ from src.models.push import PushSubscription, VapidKeyConfig
 from src.models.app_registry import (
     AppPublisher,
     RegistryApp,
+    RegistryAppArtifact,
     RegistryAppVersion,
     WorkspaceAppInstallation,
     WorkspaceAppOffer,
+    WorkspaceInstallationEvent,
 )
 
 __all__ = [
     "Base",
     "AppPublisher",
     "RegistryApp",
+    "RegistryAppArtifact",
     "RegistryAppVersion",
     "WorkspaceAppInstallation",
     "WorkspaceAppOffer",
+    "WorkspaceInstallationEvent",
     "SourceRecord",
     "ExtractedFact",
     "StickyNote",

@@ -22,13 +22,13 @@ JSON Schema covers the structural contract. Server validation also enforces name
 
 ## Contract lifecycle
 
-Read manifests by explicit version. Changes that break v1 consumers require a distinct contract version and an explicit migration with fixture coverage. Preserve accepted release manifests as immutable metadata. The preview records exactly which manifest and permissions the workspace approved. The planned artifact workflow binds an independently verified artifact digest to that manifest. Present permission changes before activation and require fresh consent for escalation.
+Read manifests by explicit version. Changes that break v1 consumers require a distinct contract version and an explicit migration with fixture coverage. Preserve accepted release manifests as immutable metadata. The preview records exactly which manifest and permissions the workspace approved. The artifact workflow binds an independently verified artifact digest to that manifest. Present permission changes before activation and require fresh consent for escalation.
 
 The private preview records version offers and installation consent. Workspace and project contribution rendering, extension storage APIs, runtime credentials, full VDK and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
 
 ## Private registry preview
 
-Enable `PRIVATE_APP_REGISTRY_ENABLED=true` in a local API process after applying Alembic `0013_app_registry`. Registry operations use the human session access token in the Authorization header. Publisher operations require a verified standard account. Workspace offer and installation management requires `workspace.settings`; workspace-scoped private accounts cannot consent.
+Enable `PRIVATE_APP_REGISTRY_ENABLED=true` in a local API process after applying Alembic `0014_app_lifecycle`. Registry operations use the human session access token in the Authorization header. Publisher operations require a verified standard account. Workspace offer and installation management requires `workspace.settings`; workspace-scoped private accounts cannot consent.
 
 All routes below use `/api/v1/app-registry`. List routes take an optional `before` record ID and `limit` (default 25, maximum 100). A 404 also covers publisher or release IDs outside the caller's ownership. Each successful response uses the Core data envelope.
 
@@ -40,9 +40,28 @@ All routes below use `/api/v1/app-registry`. List routes take an optional `befor
 | `GET /publishers/{publisher_id}/versions` | Returns the publisher's releases to its owner. |
 | `POST /publishers/{publisher_id}/versions/{version_id}/offers` | `workspace_id`. Offers the version to a workspace where the publisher owner is a member. |
 | `GET /workspaces/{workspace_id}/offers` | Returns the workspace's offers and version details for consent review. |
-| `POST /workspaces/{workspace_id}/installations` | `version_id`, `manifest_digest`, `approved_scopes` and `consent: "approve"`. Records the explicit installation consent. |
+| `POST /workspaces/{workspace_id}/installations` | `version_id`, `manifest_digest`, `artifact_digest`, `approved_scopes` and `consent: "approve"`. Records the explicit installation consent. |
 | `GET /workspaces/{workspace_id}/installations` | Returns the workspace's pinned installations, approved scopes, consent actor and time. |
 
-The registry tests host API compatibility against preview version `1.0.0`. It hashes the validated manifest as compact ASCII-escaped JSON with sorted object keys, retaining array order. Workspace managers must copy the returned digest and approve the exact declared scope set, even when it is empty. Repeating an identical publication, offer or consent returns the stored result. Conflicting versions or consent return 409. The preview supports one installed release per application per workspace. Installing a different release requires a future update workflow.
+The registry tests host API compatibility against preview version `1.0.0`. It hashes the validated manifest as compact ASCII-escaped JSON with sorted object keys, retaining array order. Workspace managers must copy the returned digest and approve the exact declared scope set, even when it is empty. Repeating an identical publication, offer or consent returns the stored result. Conflicting versions or consent return 409. The preview pins one installed release per application per workspace. Use the update or rollback endpoints to change releases.
 
-The digest covers the manifest. Artifact storage, content verification, execution and application credentials are future work. The offer and consent rows record their actors and timestamps. User account removal clears actor references according to the database foreign keys. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
+The digest covers the manifest. The separate artifact digest binds the stored package. Execution and application credentials are future work. The offer and consent rows record their actors and timestamps. User account removal clears actor references according to the database foreign keys. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
+
+### Package verification and installation lifecycle
+
+The publisher uploads an `application/zip` body, up to 512 KiB, with a lowercase `X-Artifact-SHA256` header. Package v1 contains `manifest.json` plus exactly the JSON files referenced by its declarative contributions and storage collections. Core reads only regular unencrypted stored or deflated members, checks the raw SHA-256 and release manifest digest, and limits the expanded content to 2 MiB and 256 KiB per member. UI and schema files are parsed as JSON objects. Core neither extracts the archive nor loads external references. These checks establish content integrity and release identity. Publisher signatures, source provenance and human review remain separate distribution work.
+
+| Method and path relative to `/api/v1/app-registry` | Behavior |
+| --- | --- |
+| `PUT /publishers/{publisher_id}/versions/{version_id}/artifact` | Verifies and binds one immutable package to the release. An exact verified retry returns the existing artifact. |
+| `POST /publishers/{publisher_id}/versions/{version_id}/artifact/revoke` | Permanently revokes the package digest. It cannot be replaced on that release. |
+| `POST /workspaces/{workspace_id}/installations/{installation_id}/update` | Takes the target `version_id`, `manifest_digest`, `artifact_digest` and `expected_revision`. Target must be a newer verified release offered to the workspace. |
+| `POST /workspaces/{workspace_id}/installations/{installation_id}/rollback` | Uses the same request shape for a previously activated verified release with the same storage contract. |
+| `POST /workspaces/{workspace_id}/installations/{installation_id}/revoke` | Takes `expected_revision`. Clears granted scopes and makes the installation terminal. |
+| `GET /workspaces/{workspace_id}/installations/{installation_id}/events` | Returns revision-ordered transition records. Pass `before` as an exclusive revision cursor. |
+
+First installation requires the offered `artifact_digest` in addition to the manifest digest and explicit consent. Updates and rollbacks that add scopes return 409 with `FRESH_CONSENT_REQUIRED` and the added scopes. Retry with `approval: {"consent":"approve","approved_scopes":[...]}` and the same eligible target details. The approval set must exactly match the target manifest. After a scope is removed, restoring it requires fresh approval.
+
+Each successful transition increments the revision. Stale requests return 409 and can be retried after reading the current installation. The `effective_scopes` response is empty for pending or revoked installations and when the pinned artifact is revoked. The current grant and historical events remain separately inspectable. Rollback changes the version and scope record. It does not restore stored data or perform schema migrations.
+
+Installations carried over from revision 0013 are pending verification. Upload an artifact for the previously installed version and repeat the first-install consent endpoint to bind it in place. See [ADR 0010](../decisions/0010-verified-artifacts-installation-lifecycle.md).

@@ -6,7 +6,7 @@ from time import time_ns
 import uuid
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,6 +65,25 @@ class RegistryAppVersion(Base, RegistryRecord):
     manifest: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, nullable=False)
 
 
+class RegistryAppArtifact(Base, RegistryRecord):
+    __tablename__ = "registry_app_artifacts"
+    __table_args__ = (
+        UniqueConstraint("version_id", name="uq_registry_artifact_release"),
+        UniqueConstraint("version_id", "digest", name="uq_registry_artifact_binding"),
+        CheckConstraint("digest = encode(sha256(payload), 'hex')", name="ck_registry_artifact_digest"),
+        CheckConstraint("storage_digest ~ '^[0-9a-f]{64}$'", name="ck_registry_artifact_storage_digest"),
+        CheckConstraint("octet_length(payload) BETWEEN 1 AND 524288", name="ck_registry_artifact_size"),
+    )
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("registry_app_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class WorkspaceAppOffer(Base, RegistryRecord):
     __tablename__ = "workspace_app_offers"
     __table_args__ = (
@@ -97,13 +116,60 @@ class WorkspaceAppInstallation(Base, RegistryRecord):
             ondelete="CASCADE",
             name="fk_installation_app_release",
         ),
+        ForeignKeyConstraint(
+            ["version_id", "artifact_digest"],
+            ["registry_app_artifacts.version_id", "registry_app_artifacts.digest"],
+            ondelete="CASCADE",
+            name="fk_installation_verified_artifact",
+        ),
+        UniqueConstraint("workspace_id", "id", name="uq_workspace_installation_identity"),
+        CheckConstraint(
+            "(status = 'pending_verification' AND artifact_digest IS NULL) OR "
+            "(status = 'active' AND artifact_digest IS NOT NULL) OR status = 'revoked'",
+            name="ck_registry_installation_status",
+        ),
+        CheckConstraint("revision >= 0", name="ck_registry_installation_revision"),
         UniqueConstraint("workspace_id", "app_id", name="uq_workspace_installed_app"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     app_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    artifact_digest: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="pending_verification")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     approved_scopes: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False)
     consented_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class WorkspaceInstallationEvent(Base, RegistryRecord):
+    __tablename__ = "workspace_installation_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "installation_id"],
+            ["workspace_app_installations.workspace_id", "workspace_app_installations.id"],
+            ondelete="CASCADE",
+            name="fk_installation_event_workspace",
+        ),
+        ForeignKeyConstraint(
+            ["version_id", "artifact_digest"],
+            ["registry_app_artifacts.version_id", "registry_app_artifacts.digest"],
+            ondelete="CASCADE",
+            name="fk_installation_event_artifact",
+        ),
+        UniqueConstraint("installation_id", "revision", name="uq_installation_event_revision"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    installation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("registry_app_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    artifact_digest: Mapped[str | None] = mapped_column(String(64))
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    approved_scopes: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    fresh_consent: Mapped[bool] = mapped_column(nullable=False)

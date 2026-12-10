@@ -40,3 +40,4 @@
 | **DB-001** | Alembic ownership of Core schema | `docs/architecture/DATABASE_SCHEMA.md` | `Verified` | Runtime-managed Core tables | Alembic revision 0012 | Platform foundation |
 | **PERM-003** | Two-workspace isolation for Core project, search, MCP and chat paths | `docs/security/AUTHORIZATION.md` | `Verified` | Memberships, grants, chat | REST and MCP integration tests | Platform foundation |
 | **EXT-002** | Publisher ownership, immutable app versions and initial workspace consent | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Verified` | Publishers, apps, releases, offers and installations | Private registry REST API | Platform Phase 3 |
+| **EXT-003** | Verified packages, installation updates, consent escalation, revocation and rollback | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Verified` | Artifacts, installations and lifecycle events | Private registry REST API | Platform Phase 3/15 |
