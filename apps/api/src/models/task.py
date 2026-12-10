@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional, List
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy import String, Text, Integer, DateTime, ForeignKey, UniqueConstraint, CheckConstraint
+from sqlalchemy import String, Text, Integer, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, func
 from src.models.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -62,6 +62,8 @@ class TaskAssignee(Base):
 
 class TaskDependency(Base, UUIDMixin):
     __tablename__ = "task_dependencies"
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     dependent_task_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

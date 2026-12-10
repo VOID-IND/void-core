@@ -11,7 +11,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import engine
 from src.models.oauth import (
     McpAuditLog,
     OAuthAuthorizationCode,
@@ -55,23 +54,7 @@ TOOL_REQUIRED_SCOPE: Dict[str, str] = {
     "get_ai_usage_and_quotas": "workspaces:read",
 }
 
-_oauth_tables_ensured = False
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
-
-
-async def ensure_oauth_tables() -> None:
-    global _oauth_tables_ensured
-    if _oauth_tables_ensured:
-        return
-    async with engine.begin() as conn:
-        for tbl in (
-            OAuthClient.__table__,
-            OAuthAuthorizationCode.__table__,
-            OAuthToken.__table__,
-            McpAuditLog.__table__,
-        ):
-            await conn.run_sync(lambda c, t=tbl: t.create(c, checkfirst=True))
-    _oauth_tables_ensured = True
 
 
 def enforce_rate_limit(key: str, limit: int = 90, window_seconds: int = 60) -> None:
@@ -126,7 +109,6 @@ def normalize_scopes(raw_scope: Optional[str]) -> List[str]:
 
 async def resolve_oauth_client(client_id: str, db: AsyncSession) -> Optional[OAuthClient]:
     """Resolve a client from DCR database or fetch Client ID Metadata Document (CIMD)."""
-    await ensure_oauth_tables()
     existing = (
         await db.execute(select(OAuthClient).where(OAuthClient.client_id == client_id))
     ).scalar_one_or_none()
@@ -179,7 +161,6 @@ async def record_mcp_audit(
     status_val: str,
     detail: Optional[Dict[str, Any]] = None,
 ) -> None:
-    await ensure_oauth_tables()
     db.add(
         McpAuditLog(
             user_id=user_id,

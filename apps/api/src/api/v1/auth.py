@@ -8,9 +8,9 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from src.core.database import engine, get_db
+from src.core.database import get_db
 from src.core.security import generate_secure_token, hash_token_sha256
-from src.api.deps import ensure_api_tokens_table, get_auth_service, get_current_user
+from src.api.deps import get_auth_service, get_current_user
 from src.models.user import User, AuthIdentity
 from src.models.user_preference import UserPreference
 from src.models.api_token import UserApiToken
@@ -268,16 +268,6 @@ class LlmLinksPayload(BaseModel):
     last_used_id: Optional[str] = Field(default=None, max_length=64)
 
 
-_user_prefs_ensured = False
-
-
-async def _ensure_user_prefs_table() -> None:
-    global _user_prefs_ensured
-    if _user_prefs_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(lambda c: UserPreference.__table__.create(c, checkfirst=True))
-    _user_prefs_ensured = True
 
 
 @router.get("/me/llm-links", response_model=ResponseEnvelope[LlmLinksPayload])
@@ -286,7 +276,6 @@ async def get_my_llm_links(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Return the authenticated user's private saved LLM links (max 5)."""
-    await _ensure_user_prefs_table()
     pref = await db.get(UserPreference, current_user.id)
     if not pref:
         return ResponseEnvelope(data=LlmLinksPayload(links=[], last_used_id=None))
@@ -305,7 +294,6 @@ async def update_my_llm_links(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Save the authenticated user's private LLM links (max 5) and last-used link ID."""
-    await _ensure_user_prefs_table()
     cleaned: List[dict] = []
     for item in payload.links[:5]:
         url = item.url.strip()
@@ -358,7 +346,6 @@ async def list_my_api_tokens(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """List the authenticated user's personal MCP/API tokens."""
-    await ensure_api_tokens_table()
     rows = (
         await db.execute(
             select(UserApiToken)
@@ -387,7 +374,6 @@ async def create_my_api_token(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Generate a new per-user Personal Access Token for connecting ChatGPT/Claude MCP."""
-    await ensure_api_tokens_table()
     raw_token = f"void_pat_{generate_secure_token(24)}"
     token_row = UserApiToken(
         user_id=current_user.id,
@@ -416,7 +402,6 @@ async def revoke_my_api_token(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Revoke one of the authenticated user's MCP/API tokens."""
-    await ensure_api_tokens_table()
     row = await db.get(UserApiToken, token_id)
     if not row or row.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found")

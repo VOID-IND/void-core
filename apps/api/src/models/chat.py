@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, true
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base, TimestampMixin
@@ -166,7 +166,9 @@ class ChatPresence(Base):
     )
     show_online_status: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     show_last_seen: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    show_read_receipts: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    show_read_receipts: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

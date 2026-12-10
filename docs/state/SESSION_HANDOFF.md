@@ -1,6 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
-## Platform evolution handoff · 2026-12-11
+## Local Core baseline handoff · 2026-12-11
+
+- `0012_core_schema` adopts previously runtime-managed tables. Clean and historical-schema upgrades passed `alembic check` on disposable PostgreSQL 16. The historical replay preserved seeded Chat and Discover data. Restore a pre-upgrade backup for database rollback.
+- Core no longer executes schema DDL in request handlers. Project and search visibility, MCP project listing, private-member scope, chat context, thread participation and attachment access are covered by four two-workspace API tests. The full API suite passed 71 tests with the explicit local test database fixture and a role without schema-creation privileges.
+- See `apps/api/alembic/versions/0012_core_schema.py`, `apps/api/tests/test_workspace_isolation.py`, and the [testing instructions](../engineering/TESTING_STRATEGY.md). No hosted migrations, deployment or registry changes were made.
+- Next local slice is the private publisher and app registry with immutable version references, installation consent and lifecycle tests. Review any hosted migration separately.
+
+## Prior platform evolution handoff · 2026-12-11
 
 - Branch `codex/platform-foundation`. Phase 0 audit and the first declarative manifest contract increment are complete. Remote protections, hosted deployment wiring and production database state remain unverified.
 - New contract files are in `packages/app-specification/`, `apps/api/src/schemas/extension_manifest.py`, and `apps/api/src/extension_manifest_cli.py`. The CLI validates a manifest against an explicit host API version. It also emits the committed JSON Schema. No routes, migrations or runtime execution were added.

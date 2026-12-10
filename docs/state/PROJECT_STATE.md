@@ -4,7 +4,8 @@
 
 - Completed the Phase 0 audit, target architecture, threat model, dependency roadmap and local verification. See [audit](PLATFORM_AUDIT.md) and [roadmap](PLATFORM_ROADMAP.md).
 - Added [manifest v1](../architecture/EXTENSION_ARCHITECTURE.md), the private app-specification package and the server-side validator and local CLI. The full API suite passed 67 tests on isolated PostgreSQL, including 37 new manifest checks. Frontend Markdown, TypeScript and production-mode build passed.
-- Verified migration/ORM drift with `alembic check`. Registry, installation, storage, runtime, VDK and marketplace endpoints remain planned. No new database migration or public HTTP contract was introduced.
+- Added `0012_core_schema` to reconcile 18 runtime-managed Core tables and removed application DDL. Alembic reported no new upgrade operations on clean and legacy PostgreSQL test databases. The legacy replay preserved seeded Chat and Discover data.
+- Added two-workspace coverage for project and search visibility, private identities, MCP, chat, attachments and revocation. The local API suite passed 71 tests with a DML-only PostgreSQL role. Registry, installation, extension storage, runtime and marketplace endpoints remain planned.
 
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 

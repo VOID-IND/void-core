@@ -1,6 +1,8 @@
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import or_, select, func, true
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 from fastapi import HTTPException, status
 from src.models.user import User
 from src.models.workspace import Workspace, WorkspaceMembership
@@ -88,9 +90,14 @@ class AuthorizationService:
 
     async def get_workspace_role(self, user_id: uuid.UUID, workspace_id: uuid.UUID) -> str | None:
         """Get user's role in the given workspace (with owner_id fallback)."""
+        valid_scope = or_(
+            User.is_private_member.is_(False),
+            User.scoped_workspace_id == workspace_id,
+        )
         stmt = (
             select(WorkspaceMembership.role)
-            .where(WorkspaceMembership.workspace_id == workspace_id, WorkspaceMembership.user_id == user_id)
+            .join(User, User.id == WorkspaceMembership.user_id)
+            .where(WorkspaceMembership.workspace_id == workspace_id, User.id == user_id, valid_scope)
         )
         res = await self.db.execute(stmt)
         role = res.scalar_one_or_none()
@@ -98,11 +105,42 @@ class AuthorizationService:
             return role
 
         ws_owner = (
-            await self.db.execute(select(Workspace.owner_id).where(Workspace.id == workspace_id))
+            await self.db.execute(
+                select(Workspace.owner_id)
+                .join(User, User.id == Workspace.owner_id)
+                .where(Workspace.id == workspace_id, User.id == user_id, valid_scope)
+            )
         ).scalar_one_or_none()
         if ws_owner == user_id:
             return "owner"
         return None
+
+    def resource_read_filter(
+        self,
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+        workspace_role: str,
+        resource_type: str,
+        resource_id: InstrumentedAttribute[uuid.UUID],
+    ) -> ColumnElement[bool]:
+        """Build a read filter after the caller verifies workspace access."""
+        capability = f"{resource_type}.read"
+        if capability in ROLE_CAPABILITIES.get(workspace_role, set()):
+            return true()
+        readable_roles = [
+            role for role, capabilities in RESOURCE_ROLE_CAPABILITIES.items() if capability in capabilities
+        ]
+        return (
+            select(ResourceAccessGrant.id)
+            .where(
+                ResourceAccessGrant.workspace_id == workspace_id,
+                ResourceAccessGrant.user_id == user_id,
+                ResourceAccessGrant.resource_type == resource_type,
+                ResourceAccessGrant.resource_id == resource_id,
+                ResourceAccessGrant.role.in_(readable_roles),
+            )
+            .exists()
+        )
 
     async def check_capability(
         self,

@@ -38,6 +38,8 @@ async def _resolve_user_from_header_or_query(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     try:
         payload = decode_token(raw)
+        if payload.get("type") != "access":
+            raise ValueError("Access token required")
         user = await db.get(User, uuid.UUID(payload["sub"]))
         if not user or not user.is_active:
             raise ValueError("Inactive user")
@@ -249,6 +251,6 @@ async def download_chat_attachment(
         media_type=mime_type,
         headers={
             "Content-Disposition": f'inline; filename="{filename}"',
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": "private, no-store",
         },
     )

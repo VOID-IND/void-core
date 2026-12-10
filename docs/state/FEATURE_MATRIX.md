@@ -37,4 +37,6 @@
 | **DOC-001** | Centralized Markdown, Tiptap, KaTeX, Mermaid & Sanitization | `docs/features/MARKDOWN_AND_RESEARCH.md` | `Verified` | `researches` (JSONB `pages`) | `/v1/researches`, `/api/v1/mcp` | Phase 1+ |
 | **SEC-001** | STRIDE Threat Hardening & RLS | `docs/security/THREAT_MODEL.md` | `In Progress` | All Tables | Backend Security Engine | All Phases |
 | **EXT-001** | Declarative application manifest v1 and local validation | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Implemented` | — | Local CLI and server-side validator | Platform Phase 2 |
+| **DB-001** | Alembic ownership of Core schema | `docs/architecture/DATABASE_SCHEMA.md` | `Verified` | Runtime-managed Core tables | Alembic revision 0012 | Platform foundation |
+| **PERM-003** | Two-workspace isolation for Core project, search, MCP and chat paths | `docs/security/AUTHORIZATION.md` | `Verified` | Memberships, grants, chat | REST and MCP integration tests | Platform foundation |
 | **EXT-002** | Private registry, installation and consent | `docs/state/PLATFORM_ROADMAP.md` | `Planned` | Registry and installation tables | Scoped platform API | Platform Phase 3 |

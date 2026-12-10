@@ -17,7 +17,7 @@ class User(Base, UUIDMixin, TimestampMixin):
     is_email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     scoped_workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        ForeignKey("workspaces.id", name="fk_users_scoped_workspace", ondelete="CASCADE", use_alter=True),
         nullable=True,
         index=True
     )

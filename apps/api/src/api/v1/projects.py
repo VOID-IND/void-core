@@ -31,33 +31,14 @@ async def list_projects(
     db: Annotated[AsyncSession, Depends(get_db)]
 ):
     """List projects in workspace filtered by CapBAC permissions."""
-    # Check if user has workspace-level project.read (e.g. owner or admin)
-    has_ws_read = await authz_service.check_capability(
-        user=current_user,
-        workspace_id=workspace_id,
-        required_capability="project.read"
+    workspace_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
+    if not workspace_role:
+        raise HTTPException(status_code=403, detail="Access denied to this workspace.")
+    stmt = select(Project).where(
+        Project.workspace_id == workspace_id,
+        Project.is_deleted.is_(False),
+        authz_service.resource_read_filter(current_user.id, workspace_id, workspace_role, "project", Project.id),
     )
-
-    if has_ws_read:
-        stmt = select(Project).where(
-            Project.workspace_id == workspace_id,
-            Project.is_deleted.is_(False)
-        )
-    else:
-        # User only sees projects with explicit direct or inherited access grants
-        stmt = (
-            select(Project)
-            .join(
-                ResourceAccessGrant,
-                (ResourceAccessGrant.resource_id == Project.id) &
-                (ResourceAccessGrant.resource_type == "project") &
-                (ResourceAccessGrant.user_id == current_user.id)
-            )
-            .where(
-                Project.workspace_id == workspace_id,
-                Project.is_deleted.is_(False)
-            )
-        )
 
     result = await db.execute(stmt)
     projects = result.scalars().all()

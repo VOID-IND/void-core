@@ -18,27 +18,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
-from src.core.database import engine
 from src.models.push import PushSubscription, VapidKeyConfig
 from src.models.user import User
 
 logger = logging.getLogger(__name__)
 
-_push_tables_ensured = False
-
-
-async def ensure_push_tables() -> None:
-    global _push_tables_ensured
-    if _push_tables_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(
-            lambda sync_conn: (
-                PushSubscription.__table__.create(sync_conn, checkfirst=True),
-                VapidKeyConfig.__table__.create(sync_conn, checkfirst=True),
-            )
-        )
-    _push_tables_ensured = True
 
 
 def _b64u_encode(data: bytes) -> str:
@@ -144,7 +128,6 @@ class PushService:
             priv = _private_key_from_pem_or_b64(settings.VAPID_PRIVATE_KEY)
             return settings.VAPID_PUBLIC_KEY.strip(), priv
 
-        await ensure_push_tables()
         cfg = await self.db.get(VapidKeyConfig, "default")
         if cfg:
             priv = _private_key_from_pem_or_b64(cfg.private_pem)
@@ -171,7 +154,6 @@ class PushService:
         auth: str,
         user_agent: Optional[str] = None,
     ) -> PushSubscription:
-        await ensure_push_tables()
         res = await self.db.execute(
             select(PushSubscription).where(PushSubscription.endpoint == endpoint)
         )
@@ -195,7 +177,6 @@ class PushService:
         return sub
 
     async def unsubscribe(self, user: User, endpoint: str) -> None:
-        await ensure_push_tables()
         await self.db.execute(
             delete(PushSubscription).where(
                 PushSubscription.user_id == user.id,
@@ -214,7 +195,6 @@ class PushService:
     ) -> int:
         """Send an encrypted Web Push notification to all subscribed devices of user_id."""
         try:
-            await ensure_push_tables()
             res = await self.db.execute(
                 select(PushSubscription).where(PushSubscription.user_id == user_id)
             )

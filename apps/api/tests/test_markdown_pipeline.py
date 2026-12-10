@@ -1,8 +1,6 @@
 import uuid
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from src.main import app
 from src.services.markdown_service import (
     markdown_to_html,
     repair_broken_markdown_html,
@@ -169,19 +167,16 @@ def test_repair_broken_markdown_html():
     assert repaired_again == repaired
 
 
-async def test_mcp_and_api_research_markdown_roundtrip():
+async def test_mcp_and_api_research_markdown_roundtrip(db_sessions, local_api_client):
     """Verify MCP create_research/update_research and REST API preserve tables & markdown source."""
     import json as _json
-    from src.core.database import async_session_maker
     from src.core.security import create_access_token
     from src.models.user import User
 
     test_uid = uuid.uuid4()
     test_email = f"md_test_{test_uid.hex[:8]}@void-test.local"
-    ws_id = None
-    rid = None
 
-    async with async_session_maker() as db:
+    async with db_sessions() as db:
         u = User(
             id=test_uid,
             email=test_email,
@@ -195,108 +190,94 @@ async def test_mcp_and_api_research_markdown_roundtrip():
     token = create_access_token(subject=str(test_uid), is_private_member=False)
     headers = {"Authorization": f"Bearer {token}"}
 
-    try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            ws_res = await client.post(
-                "/api/v1/workspaces",
-                headers=headers,
-                json={"name": f"MD Lab {uuid.uuid4().hex[:6]}", "slug": f"md-lab-{uuid.uuid4().hex[:6]}"},
-            )
-            assert ws_res.status_code in (200, 201), ws_res.text
-            ws_id = ws_res.json()["data"]["id"]
+    ws_res = await local_api_client.post(
+        "/api/v1/workspaces",
+        headers=headers,
+        json={"name": f"MD Lab {uuid.uuid4().hex[:6]}", "slug": f"md-lab-{uuid.uuid4().hex[:6]}"},
+    )
+    assert ws_res.status_code in (200, 201), ws_res.text
+    ws_id = ws_res.json()["data"]["id"]
 
-            md_doc = (
-                "# Experiment\n\n"
-                "| Metric | Value |\n"
-                "|:---|---:|\n"
-                "| Accuracy | **98.4%** |\n\n"
-                "- [x] Verified table\n"
-            )
+    md_doc = (
+        "# Experiment\n\n"
+        "| Metric | Value |\n"
+        "|:---|---:|\n"
+        "| Accuracy | **98.4%** |\n\n"
+        "- [x] Verified table\n"
+    )
 
-            # 1. MCP create_research
-            mcp_create = await client.post(
-                "/api/v1/mcp",
-                headers=headers,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "create_research",
-                        "arguments": {
-                            "workspace_id": ws_id,
-                            "title": "Markdown Table Paper",
-                            "markdown_pages": [{"title": "Results", "markdown": md_doc}],
-                        },
-                    },
+    # 1. MCP create_research
+    mcp_create = await local_api_client.post(
+        "/api/v1/mcp",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "create_research",
+                "arguments": {
+                    "workspace_id": ws_id,
+                    "title": "Markdown Table Paper",
+                    "markdown_pages": [{"title": "Results", "markdown": md_doc}],
                 },
-            )
-            assert mcp_create.status_code == 200, mcp_create.text
-            created_payload = _json.loads(mcp_create.json()["result"]["content"][0]["text"])
-            rid = created_payload["id"]
+            },
+        },
+    )
+    assert mcp_create.status_code == 200, mcp_create.text
+    created_payload = _json.loads(mcp_create.json()["result"]["content"][0]["text"])
+    rid = created_payload["id"]
 
-            # 2. Fetch via REST API and verify semantic table + markdown source
-            get_res = await client.get(f"/api/v1/researches/{rid}?workspace_id={ws_id}", headers=headers)
-            assert get_res.status_code == 200
-            pages = get_res.json()["data"]["pages"]
-            assert len(pages) == 1
-            assert "<table>" in pages[0]["html"]
-            assert '<td style="text-align:right"><strong>98.4%</strong></td>' in pages[0]["html"]
-            assert pages[0]["markdown"] == md_doc
+    # 2. Fetch via REST API and verify semantic table + markdown source
+    get_res = await local_api_client.get(f"/api/v1/researches/{rid}?workspace_id={ws_id}", headers=headers)
+    assert get_res.status_code == 200
+    pages = get_res.json()["data"]["pages"]
+    assert len(pages) == 1
+    assert "<table>" in pages[0]["html"]
+    assert '<td style="text-align:right"><strong>98.4%</strong></td>' in pages[0]["html"]
+    assert pages[0]["markdown"] == md_doc
 
-            # 3. MCP update_research
-            updated_md = "| Col A | Col B |\n|---|---|\n| 1 | 2 |\n"
-            mcp_upd = await client.post(
-                "/api/v1/mcp",
-                headers=headers,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "update_research",
-                        "arguments": {
-                            "workspace_id": ws_id,
-                            "research_id": rid,
-                            "markdown": updated_md,
-                        },
-                    },
+    # 3. MCP update_research
+    updated_md = "| Col A | Col B |\n|---|---|\n| 1 | 2 |\n"
+    mcp_upd = await local_api_client.post(
+        "/api/v1/mcp",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "update_research",
+                "arguments": {
+                    "workspace_id": ws_id,
+                    "research_id": rid,
+                    "markdown": updated_md,
                 },
-            )
-            assert mcp_upd.status_code == 200
-            get_res2 = await client.get(f"/api/v1/researches/{rid}?workspace_id={ws_id}", headers=headers)
-            pages2 = get_res2.json()["data"]["pages"]
-            assert "<table>" in pages2[0]["html"]
-            assert "<td>1</td>" in pages2[0]["html"]
-            assert pages2[0]["markdown"] == updated_md
+            },
+        },
+    )
+    assert mcp_upd.status_code == 200
+    get_res2 = await local_api_client.get(f"/api/v1/researches/{rid}?workspace_id={ws_id}", headers=headers)
+    pages2 = get_res2.json()["data"]["pages"]
+    assert "<table>" in pages2[0]["html"]
+    assert "<td>1</td>" in pages2[0]["html"]
+    assert pages2[0]["markdown"] == updated_md
 
-            # 4. REST PATCH with XSS attempt inside pages.html is sanitized
-            patch_res = await client.patch(
-                f"/api/v1/researches/{rid}?workspace_id={ws_id}",
-                headers=headers,
-                json={
-                    "pages": [
-                        {
-                            "id": pages2[0]["id"],
-                            "title": "Results",
-                            "html": '<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><script>alert(1)</script>',
-                        }
-                    ]
-                },
-            )
-            assert patch_res.status_code == 200
-            patched_html = patch_res.json()["data"]["pages"][0]["html"]
-            assert "<table>" in patched_html
-            assert "<script>" not in patched_html
-    finally:
-        from sqlalchemy import delete
-        from src.models.research import Research
-        from src.models.workspace import Workspace
-
-        async with async_session_maker() as db:
-            if rid:
-                await db.execute(delete(Research).where(Research.id == uuid.UUID(rid)))
-            if ws_id:
-                await db.execute(delete(Workspace).where(Workspace.id == uuid.UUID(ws_id)))
-            await db.execute(delete(User).where(User.id == test_uid))
-            await db.commit()
+    # 4. REST PATCH with XSS attempt inside pages.html is sanitized
+    patch_res = await local_api_client.patch(
+        f"/api/v1/researches/{rid}?workspace_id={ws_id}",
+        headers=headers,
+        json={
+            "pages": [
+                {
+                    "id": pages2[0]["id"],
+                    "title": "Results",
+                    "html": '<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><script>alert(1)</script>',
+                }
+            ]
+        },
+    )
+    assert patch_res.status_code == 200
+    patched_html = patch_res.json()["data"]["pages"][0]["html"]
+    assert "<table>" in patched_html
+    assert "<script>" not in patched_html

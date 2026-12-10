@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select, text as sa_text, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import async_session_maker, engine
+from src.core.database import async_session_maker
 from src.models.chat import (
     ChatAttachment,
     ChatMessage,
@@ -21,36 +21,15 @@ from src.models.project import Project
 from src.models.research import Research
 from src.models.scheduling import Notification
 from src.models.user import User
-from src.models.workspace import WorkspaceMembership
+from src.models.workspace import Workspace, WorkspaceMembership
 from src.schemas.chat import ChatAttachmentUploadRequest, SendMessageRequest
 from src.services.authorization_service import AuthorizationService
 from src.services.push_service import PushService
 
 logger = logging.getLogger(__name__)
 
-_chat_tables_ensured = False
 ONLINE_THRESHOLD_SECONDS = 45
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB
-
-
-async def ensure_chat_tables() -> None:
-    global _chat_tables_ensured
-    if _chat_tables_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(
-            lambda sync_conn: (
-                ChatThread.__table__.create(sync_conn, checkfirst=True),
-                ChatParticipant.__table__.create(sync_conn, checkfirst=True),
-                ChatMessage.__table__.create(sync_conn, checkfirst=True),
-                ChatAttachment.__table__.create(sync_conn, checkfirst=True),
-                ChatUserMute.__table__.create(sync_conn, checkfirst=True),
-                ChatPresence.__table__.create(sync_conn, checkfirst=True),
-            )
-        )
-        await conn.execute(sa_text("ALTER TABLE chat_participants ADD COLUMN IF NOT EXISTS last_delivered_at TIMESTAMPTZ"))
-        await conn.execute(sa_text("ALTER TABLE chat_presence ADD COLUMN IF NOT EXISTS show_read_receipts BOOLEAN NOT NULL DEFAULT TRUE"))
-    _chat_tables_ensured = True
 
 
 def _serialize_presence(
@@ -93,7 +72,6 @@ class ChatService:
         return role
 
     async def heartbeat(self, user: User) -> Dict[str, Any]:
-        await ensure_chat_tables()
         now = datetime.now(timezone.utc)
         pres = await self.db.get(ChatPresence, user.id)
         if not pres:
@@ -115,7 +93,6 @@ class ChatService:
         }
 
     async def get_presence_settings(self, user: User) -> Dict[str, Any]:
-        await ensure_chat_tables()
         pres = await self.db.get(ChatPresence, user.id)
         if not pres:
             return {
@@ -138,7 +115,6 @@ class ChatService:
         show_last_seen: Optional[bool] = None,
         show_read_receipts: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        await ensure_chat_tables()
         now = datetime.now(timezone.utc)
         pres = await self.db.get(ChatPresence, user.id)
         if not pres:
@@ -171,7 +147,6 @@ class ChatService:
         workspace_id: uuid.UUID,
         auth_service: Optional[AuthorizationService] = None,
     ) -> List[Dict[str, Any]]:
-        await ensure_chat_tables()
         await self._require_ws_member(user, workspace_id, auth_service)
         now = datetime.now(timezone.utc)
 
@@ -224,7 +199,6 @@ class ChatService:
         peer_user_id: uuid.UUID,
         auth_service: Optional[AuthorizationService] = None,
     ) -> ChatThread:
-        await ensure_chat_tables()
         await self._require_ws_member(user, workspace_id, auth_service)
         auth = auth_service or AuthorizationService(self.db)
         peer_role = await auth.get_workspace_role(peer_user_id, workspace_id)
@@ -275,7 +249,6 @@ class ChatService:
         member_ids: List[uuid.UUID],
         auth_service: Optional[AuthorizationService] = None,
     ) -> ChatThread:
-        await ensure_chat_tables()
         await self._require_ws_member(user, workspace_id, auth_service)
         auth = auth_service or AuthorizationService(self.db)
 
@@ -317,7 +290,6 @@ class ChatService:
         workspace_id: uuid.UUID,
         auth_service: Optional[AuthorizationService] = None,
     ) -> List[Dict[str, Any]]:
-        await ensure_chat_tables()
         await self._require_ws_member(user, workspace_id, auth_service)
         now = datetime.now(timezone.utc)
 
@@ -465,6 +437,7 @@ class ChatService:
         th = await self.db.get(ChatThread, thread_id)
         if not th:
             raise HTTPException(status_code=404, detail="Chat thread not found.")
+        await self._require_ws_member(user, th.workspace_id)
         part_res = await self.db.execute(
             select(ChatParticipant).where(
                 ChatParticipant.thread_id == thread_id,
@@ -477,7 +450,6 @@ class ChatService:
         return th, part
 
     async def list_messages(self, user: User, thread_id: uuid.UUID) -> List[Dict[str, Any]]:
-        await ensure_chat_tables()
         now = datetime.now(timezone.utc)
         _th, my_part = await self._require_thread_participant(user, thread_id)
         my_part.last_read_at = now
@@ -559,7 +531,6 @@ class ChatService:
         thread_id: uuid.UUID,
         payload: SendMessageRequest,
     ) -> Dict[str, Any]:
-        await ensure_chat_tables()
         th, my_part = await self._require_thread_participant(user, thread_id)
         now = datetime.now(timezone.utc)
 
@@ -570,13 +541,47 @@ class ChatService:
         ):
             raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
+        attachments = [attachment.model_dump() for attachment in payload.attachments]
+        uploaded = [attachment for attachment in attachments if attachment["kind"] != "link"]
+        if uploaded:
+            try:
+                upload_ids = [uuid.UUID(attachment["id"] or "") for attachment in uploaded]
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Invalid chat attachment reference.") from exc
+            records = await self.db.execute(
+                select(
+                    ChatAttachment.id,
+                    ChatAttachment.filename,
+                    ChatAttachment.mime_type,
+                    ChatAttachment.size_bytes,
+                    ChatAttachment.kind,
+                ).where(
+                    ChatAttachment.id.in_(upload_ids),
+                    ChatAttachment.workspace_id == th.workspace_id,
+                    ChatAttachment.uploader_id == user.id,
+                )
+            )
+            by_id = {record.id: record for record in records}
+            for attachment, upload_id in zip(uploaded, upload_ids, strict=True):
+                record = by_id.get(upload_id)
+                if record is None:
+                    raise HTTPException(status_code=403, detail="Access denied to this chat attachment.")
+                attachment.update(
+                    id=str(record.id),
+                    name=record.filename,
+                    mime_type=record.mime_type,
+                    size_bytes=record.size_bytes,
+                    kind=record.kind,
+                    url=f"/api/v1/chat/attachments/{record.id}",
+                )
+
         mention_strs = [str(uid) for uid in dict.fromkeys(payload.mentions)]
         msg = ChatMessage(
             thread_id=th.id,
             sender_id=user.id,
             content=payload.content.strip(),
             message_type=payload.message_type,
-            attachments=[a.model_dump() for a in payload.attachments],
+            attachments=attachments,
             context_refs=[c.model_dump() for c in payload.context_refs],
             mentions=mention_strs,
         )
@@ -589,9 +594,22 @@ class ChatService:
         # Dispatch notifications to non-muted recipients (collect push payloads for async background task)
         push_jobs: List[Dict[str, Any]] = []
         parts_res = await self.db.execute(
-            select(ChatParticipant).where(
+            select(ChatParticipant)
+            .join(User, User.id == ChatParticipant.user_id)
+            .join(Workspace, Workspace.id == th.workspace_id)
+            .outerjoin(
+                WorkspaceMembership,
+                and_(
+                    WorkspaceMembership.user_id == User.id,
+                    WorkspaceMembership.workspace_id == th.workspace_id,
+                ),
+            )
+            .where(
                 ChatParticipant.thread_id == th.id,
-                ChatParticipant.user_id != user.id,
+                User.id != user.id,
+                User.is_active.is_(True),
+                or_(WorkspaceMembership.id.is_not(None), Workspace.owner_id == User.id),
+                or_(User.is_private_member.is_(False), User.scoped_workspace_id == th.workspace_id),
             )
         )
         recipients = list(parts_res.scalars().all())
@@ -659,7 +677,6 @@ class ChatService:
         }
 
     async def mute_thread(self, user: User, thread_id: uuid.UUID, is_muted: bool) -> Dict[str, Any]:
-        await ensure_chat_tables()
         _th, part = await self._require_thread_participant(user, thread_id)
         part.is_muted = is_muted
         await self.db.flush()
@@ -684,7 +701,6 @@ class ChatService:
             await self.db.execute(delete(ChatAttachment).where(ChatAttachment.id.in_(att_ids)))
 
     async def clear_thread_messages(self, user: User, thread_id: uuid.UUID) -> Dict[str, Any]:
-        await ensure_chat_tables()
         th, _part = await self._require_thread_participant(user, thread_id)
         await self._delete_thread_attachments(thread_id)
         await self.db.execute(delete(ChatMessage).where(ChatMessage.thread_id == thread_id))
@@ -693,7 +709,6 @@ class ChatService:
         return {"cleared": True, "thread_id": str(thread_id)}
 
     async def delete_thread(self, user: User, thread_id: uuid.UUID) -> Dict[str, Any]:
-        await ensure_chat_tables()
         th, part = await self._require_thread_participant(user, thread_id)
         if th.thread_type == "dm" or part.role == "admin" or th.created_by == user.id:
             await self._delete_thread_attachments(thread_id)
@@ -711,7 +726,6 @@ class ChatService:
         is_muted: bool,
         auth_service: Optional[AuthorizationService] = None,
     ) -> Dict[str, Any]:
-        await ensure_chat_tables()
         await self._require_ws_member(user, workspace_id, auth_service)
         if target_user_id == user.id:
             raise HTTPException(status_code=400, detail="Cannot mute yourself.")
@@ -743,7 +757,6 @@ class ChatService:
         payload: ChatAttachmentUploadRequest,
         auth_service: Optional[AuthorizationService] = None,
     ) -> Dict[str, Any]:
-        await ensure_chat_tables()
         await self._require_ws_member(user, payload.workspace_id, auth_service)
 
         b64_data = payload.data_base64.strip()
@@ -786,12 +799,43 @@ class ChatService:
         attachment_id: uuid.UUID,
         auth_service: Optional[AuthorizationService] = None,
     ) -> Tuple[bytes, str, str]:
-        await ensure_chat_tables()
-        att = await self.db.get(ChatAttachment, attachment_id)
-        if not att:
+        owner = (
+            await self.db.execute(
+                select(ChatAttachment.workspace_id, ChatAttachment.uploader_id).where(
+                    ChatAttachment.id == attachment_id
+                )
+            )
+        ).one_or_none()
+        if owner is None:
             raise HTTPException(status_code=404, detail="Attachment not found.")
-        await self._require_ws_member(user, att.workspace_id, auth_service)
-        return base64.b64decode(att.data_base64), att.mime_type, att.filename
+        workspace_id, uploader_id = owner
+        await self._require_ws_member(user, workspace_id, auth_service)
+        if uploader_id != user.id:
+            linked_to_chat = (
+                select(ChatMessage.id)
+                .join(ChatThread, ChatThread.id == ChatMessage.thread_id)
+                .join(ChatParticipant, ChatParticipant.thread_id == ChatThread.id)
+                .where(
+                    ChatThread.workspace_id == workspace_id,
+                    ChatParticipant.user_id == user.id,
+                    ChatMessage.is_deleted.is_(False),
+                    ChatMessage.attachments.contains([{"id": str(attachment_id)}]),
+                )
+                .exists()
+            )
+            if not await self.db.scalar(select(linked_to_chat)):
+                raise HTTPException(status_code=404, detail="Attachment not found.")
+        data = (
+            await self.db.execute(
+                select(ChatAttachment.data_base64, ChatAttachment.mime_type, ChatAttachment.filename).where(
+                    ChatAttachment.id == attachment_id,
+                    ChatAttachment.workspace_id == workspace_id,
+                )
+            )
+        ).one_or_none()
+        if data is None:
+            raise HTTPException(status_code=404, detail="Attachment not found.")
+        return base64.b64decode(data.data_base64), data.mime_type, data.filename
 
     async def get_context_options(
         self,
@@ -799,37 +843,26 @@ class ChatService:
         workspace_id: uuid.UUID,
         auth_service: Optional[AuthorizationService] = None,
     ) -> Dict[str, Any]:
-        await self._require_ws_member(user, workspace_id, auth_service)
-
-        proj_res = await self.db.execute(
-            select(Project)
-            .where(Project.workspace_id == workspace_id, Project.is_deleted.is_(False))
-            .order_by(Project.updated_at.desc())
-            .limit(40)
-        )
-        comp_res = await self.db.execute(
-            select(Competition)
-            .where(Competition.workspace_id == workspace_id, Competition.is_deleted.is_(False))
-            .order_by(Competition.updated_at.desc())
-            .limit(40)
-        )
-        res_items: List[Dict[str, str]] = []
-        try:
-            r_res = await self.db.execute(
-                select(Research)
-                .where(Research.workspace_id == workspace_id, Research.is_deleted.is_(False))
-                .order_by(Research.updated_at.desc())
+        auth = auth_service or AuthorizationService(self.db)
+        role = await self._require_ws_member(user, workspace_id, auth)
+        options = {}
+        for key, resource_type, model, title in (
+            ("projects", "project", Project, Project.name),
+            ("competitions", "competition", Competition, Competition.name),
+            ("researches", "research", Research, Research.title),
+        ):
+            rows = await self.db.execute(
+                select(model.id, title)
+                .where(
+                    model.workspace_id == workspace_id,
+                    model.is_deleted.is_(False),
+                    auth.resource_read_filter(user.id, workspace_id, role, resource_type, model.id),
+                )
+                .order_by(model.updated_at.desc())
                 .limit(40)
             )
-            res_items = [{"id": str(r.id), "title": r.title} for r in r_res.scalars().all()]
-        except Exception:
-            res_items = []
-
-        return {
-            "projects": [{"id": str(p.id), "title": p.name} for p in proj_res.scalars().all()],
-            "competitions": [{"id": str(c.id), "title": c.name} for c in comp_res.scalars().all()],
-            "researches": res_items,
-        }
+            options[key] = [{"id": str(resource_id), "title": name} for resource_id, name in rows]
+        return options
 
 
 async def dispatch_chat_pushes_background(push_jobs: List[Dict[str, Any]]) -> None:

@@ -27,7 +27,6 @@ from src.services.authorization_service import AuthorizationService
 from src.services.oauth_service import (
     MCP_SCOPES,
     enforce_rate_limit,
-    ensure_oauth_tables,
     is_valid_redirect_uri,
     normalize_scopes,
     record_mcp_audit,
@@ -102,7 +101,6 @@ async def dynamic_client_registration(
     """RFC 7591 Dynamic Client Registration (DCR) for ChatGPT and MCP clients."""
     client_ip = request.client.host if request.client else "unknown"
     enforce_rate_limit(f"dcr:{client_ip}", limit=30, window_seconds=60)
-    await ensure_oauth_tables()
 
     for uri in payload.redirect_uris:
         if not is_valid_redirect_uri(uri):
@@ -301,7 +299,6 @@ async def oauth_token_endpoint(
     """OAuth 2.1 Token Endpoint supporting authorization_code (PKCE S256) and refresh_token rotation."""
     client_ip = request.client.host if request.client else "unknown"
     enforce_rate_limit(f"oauth_token:{client_ip}", limit=60, window_seconds=60)
-    await ensure_oauth_tables()
 
     params = await _parse_token_params(request)
     grant_type = params.get("grant_type")
@@ -447,7 +444,6 @@ async def oauth_revoke_endpoint(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """RFC 7009 OAuth 2.1 Token Revocation."""
-    await ensure_oauth_tables()
     params = await _parse_token_params(request)
     raw_tok = params.get("token") or ""
     if raw_tok:

@@ -68,7 +68,8 @@ async def search_workspace(
                 ResourceAccessGrant,
                 (ResourceAccessGrant.resource_id == Project.id)
                 & (ResourceAccessGrant.resource_type == "project")
-                & (ResourceAccessGrant.user_id == current_user.id),
+                & (ResourceAccessGrant.user_id == current_user.id)
+                & (ResourceAccessGrant.workspace_id == workspace_id),
             )
         if query_text:
             proj_stmt = proj_stmt.where(
@@ -105,7 +106,8 @@ async def search_workspace(
                 ResourceAccessGrant,
                 (ResourceAccessGrant.resource_id == Competition.id)
                 & (ResourceAccessGrant.resource_type == "competition")
-                & (ResourceAccessGrant.user_id == current_user.id),
+                & (ResourceAccessGrant.user_id == current_user.id)
+                & (ResourceAccessGrant.workspace_id == workspace_id),
             )
         if query_text:
             comp_stmt = comp_stmt.where(

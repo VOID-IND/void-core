@@ -20,7 +20,7 @@ from src.schemas.discover import (
     DiscoverTrackRequest,
 )
 from src.services.authorization_service import AuthorizationService
-from src.services.discover_service import DiscoverService, ensure_discover_tables
+from src.services.discover_service import DiscoverService
 
 router = APIRouter(prefix="/discover", tags=["Discover"])
 
@@ -110,7 +110,6 @@ async def sync_single_source(
     model: Optional[str] = Query(default=None),
     workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
-    await ensure_discover_tables()
     svc = DiscoverService(db)
     await svc._assert_workspace_access(current_user, workspace_id, auth_service)
     stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)

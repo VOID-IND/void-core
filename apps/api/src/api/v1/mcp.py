@@ -16,7 +16,6 @@ from src.api.deps import (
     get_authorization_service,
     get_workspace_service,
 )
-from src.api.v1.researches import ensure_researches_table
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import decode_mcp_oauth_token, decode_token
@@ -36,7 +35,6 @@ from src.services.oauth_service import (
     MCP_SCOPES,
     TOOL_REQUIRED_SCOPE,
     enforce_rate_limit,
-    ensure_oauth_tables,
     record_mcp_audit,
 )
 from src.services.workspace_service import WorkspaceService
@@ -429,7 +427,8 @@ async def _execute_tool(
                 ResourceAccessGrant,
                 (ResourceAccessGrant.resource_id == Project.id)
                 & (ResourceAccessGrant.resource_type == "project")
-                & (ResourceAccessGrant.user_id == user.id),
+                & (ResourceAccessGrant.user_id == user.id)
+                & (ResourceAccessGrant.workspace_id == ws_id),
             )
         rows = (await db.execute(stmt.order_by(Project.created_at.desc()))).scalars().all()
         return [{"id": str(p.id), "name": p.name, "status": p.status, "priority": p.priority} for p in rows]
@@ -672,7 +671,6 @@ async def _execute_tool(
         return {"updated": True, "id": str(task.id), "status": task.status}
 
     if name == "list_researches":
-        await ensure_researches_table()
         ws_id = uuid.UUID(args["workspace_id"])
         await authz.assert_capability(user=user, workspace_id=ws_id, required_capability="workspace.read")
         ws_role = await authz.get_workspace_role(user.id, ws_id)
@@ -688,7 +686,6 @@ async def _execute_tool(
         return [{"id": str(r.id), "title": r.title, "summary": r.summary, "page_count": len(r.pages or [])} for r in rows]
 
     if name == "get_research":
-        await ensure_researches_table()
         ws_id = uuid.UUID(args["workspace_id"])
         rid = uuid.UUID(args["research_id"])
         await authz.assert_capability(user=user, workspace_id=ws_id, required_capability="research.read", resource_type="research", resource_id=rid)
@@ -698,7 +695,6 @@ async def _execute_tool(
         return {"id": str(r.id), "title": r.title, "summary": r.summary, "project_id": str(r.project_id) if r.project_id else None, "competition_id": str(r.competition_id) if r.competition_id else None, "pages": r.pages}
 
     if name == "create_research":
-        await ensure_researches_table()
         ws_id = uuid.UUID(args["workspace_id"])
         await authz.assert_capability(user=user, workspace_id=ws_id, required_capability="research.create")
         pages = []
@@ -728,7 +724,6 @@ async def _execute_tool(
         return {"id": str(r.id), "title": r.title, "page_count": len(pages)}
 
     if name == "update_research":
-        await ensure_researches_table()
         ws_id = uuid.UUID(args["workspace_id"])
         rid = uuid.UUID(args["research_id"])
         await authz.assert_capability(user=user, workspace_id=ws_id, required_capability="research.update", resource_type="research", resource_id=rid)
@@ -763,8 +758,6 @@ async def _execute_tool(
         ws_id = uuid.UUID(args["workspace_id"])
         rtype = args["resource_type"]
         rid = uuid.UUID(args["resource_id"])
-        if rtype == "research":
-            await ensure_researches_table()
         req_cap = "project.update" if rtype == "project" else "competition.update" if rtype == "competition" else "research.update"
         await authz.assert_capability(user=user, workspace_id=ws_id, required_capability=req_cap, resource_type=rtype, resource_id=rid)
         model = Project if rtype == "project" else Competition if rtype == "competition" else Research
@@ -881,7 +874,6 @@ async def _authenticate_mcp_request(request: Request, db: AsyncSession) -> McpAu
     expected_audiences = [f"{base}/mcp", f"{base}/api/v1/mcp", base]
     try:
         payload = decode_mcp_oauth_token(raw_token, expected_audiences=expected_audiences)
-        await ensure_oauth_tables()
         jti = payload.get("jti")
         if jti:
             tok_row = (

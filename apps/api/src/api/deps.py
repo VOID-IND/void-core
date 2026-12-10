@@ -5,7 +5,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.core.database import engine, get_db
+from src.core.database import get_db
 from src.core.security import decode_token, hash_token_sha256
 from src.models.user import User
 from src.models.api_token import UserApiToken
@@ -15,22 +15,11 @@ from src.services.authorization_service import AuthorizationService
 
 security_scheme = HTTPBearer(auto_error=False)
 
-_api_tokens_ensured = False
-
-
-async def ensure_api_tokens_table() -> None:
-    global _api_tokens_ensured
-    if _api_tokens_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(lambda c: UserApiToken.__table__.create(c, checkfirst=True))
-    _api_tokens_ensured = True
 
 
 async def _resolve_pat_user(raw_token: str, db: AsyncSession) -> User | None:
     if not raw_token.startswith("void_pat_"):
         return None
-    await ensure_api_tokens_table()
     token_hash = hash_token_sha256(raw_token)
     pat = (
         await db.execute(select(UserApiToken).where(UserApiToken.token_hash == token_hash))

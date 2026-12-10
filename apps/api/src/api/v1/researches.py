@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_authorization_service, get_current_user
-from src.core.database import engine, get_db
+from src.core.database import get_db
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition
 from src.models.project import Project
@@ -26,16 +26,6 @@ from src.services.markdown_service import markdown_to_html, sanitize_html
 
 router = APIRouter(prefix="/researches", tags=["Researches"])
 
-_table_ensured = False
-
-
-async def ensure_researches_table() -> None:
-    global _table_ensured
-    if _table_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(lambda sync_conn: Research.__table__.create(sync_conn, checkfirst=True))
-    _table_ensured = True
 
 
 def _slugify(title: str) -> str:
@@ -82,7 +72,6 @@ async def list_researches(
     competition_id: Annotated[Optional[uuid.UUID], Query()] = None,
 ):
     """List researches. Owners/co-owners/admins see all; members see only granted researches."""
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -128,7 +117,6 @@ async def create_research(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Create a new research document. Requires 'research.create'."""
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -205,7 +193,6 @@ async def get_research(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -245,7 +232,6 @@ async def update_research(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -314,7 +300,6 @@ async def delete_research(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -340,7 +325,6 @@ async def list_research_members(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -383,7 +367,6 @@ async def grant_research_member(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -429,7 +412,6 @@ async def revoke_research_member(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await ensure_researches_table()
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,

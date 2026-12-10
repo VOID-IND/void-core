@@ -10,12 +10,11 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import select, text as sa_text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.services.ai_usage_service import log_gemini_usage
-from src.core.database import engine
 from src.core.security import hash_token_sha256
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition
@@ -31,7 +30,6 @@ from src.services.ingestion_service import (
 
 logger = logging.getLogger(__name__)
 
-_discover_tables_ensured = False
 
 CANONICAL_TAGS = [
     "AI",
@@ -64,24 +62,6 @@ TAG_KEYWORDS: Dict[str, List[str]] = {
     "FinTech": ["fintech", "payments", "banking", "trading", "finance"],
     "HealthTech": ["healthtech", "biotech", "medtech", "healthcare", "medical"],
 }
-
-
-async def ensure_discover_tables() -> None:
-    global _discover_tables_ensured
-    if _discover_tables_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(
-            lambda sync_conn: (
-                DiscoverSource.__table__.create(sync_conn, checkfirst=True),
-                DiscoverItem.__table__.create(sync_conn, checkfirst=True),
-            )
-        )
-        await conn.execute(sa_text("ALTER TABLE discover_sources ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE"))
-        await conn.execute(sa_text("ALTER TABLE discover_items ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE"))
-        await conn.execute(sa_text("ALTER TABLE discover_sources DROP CONSTRAINT IF EXISTS uq_discover_sources_user_url"))
-        await conn.execute(sa_text("ALTER TABLE discover_items DROP CONSTRAINT IF EXISTS uq_discover_items_user_key"))
-    _discover_tables_ensured = True
 
 
 def _derive_source_name(url: str, provided_name: Optional[str]) -> str:
@@ -702,7 +682,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> List[DiscoverSource]:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         stmt = select(DiscoverSource)
         if workspace_id is not None:
@@ -721,7 +700,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverSource:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         clean_url = validate_public_url(url)
         dup_stmt = select(DiscoverSource).where(DiscoverSource.url == clean_url)
@@ -758,7 +736,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverSource:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)
         if workspace_id is not None:
@@ -805,7 +782,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> None:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)
         if workspace_id is not None:
@@ -861,7 +837,6 @@ class DiscoverService:
         model: Optional[str] = None,
     ) -> Tuple[int, int, Optional[str]]:
         """Fetch and extract events for a single source. Returns (created, updated, error_msg)."""
-        await ensure_discover_tables()
         now = datetime.now(timezone.utc)
         final_url = source.url
         extracted: Optional[List[Dict[str, Any]]] = None
@@ -1050,7 +1025,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> List[Dict[str, Any]]:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         stmt = select(DiscoverItem)
         if workspace_id is not None:
@@ -1152,7 +1126,6 @@ class DiscoverService:
         workspace_id: Optional[uuid.UUID] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverItem:
-        await ensure_discover_tables()
         await self._assert_workspace_access(user, workspace_id, auth_service)
         stmt = select(DiscoverItem).where(DiscoverItem.id == item_id)
         if workspace_id is not None:
@@ -1177,7 +1150,6 @@ class DiscoverService:
         workspace_id: uuid.UUID,
         auth_service: AuthorizationService,
     ) -> DiscoverItem:
-        await ensure_discover_tables()
         role = await auth_service.get_workspace_role(user.id, workspace_id)
         if not role or role == "guest":
             raise HTTPException(

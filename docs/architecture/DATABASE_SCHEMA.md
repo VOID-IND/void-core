@@ -1,5 +1,11 @@
 # DATABASE SCHEMA SPECIFICATION — VOID
 
+## Core schema ownership
+
+Alembic revision `0012_core_schema` adopts the 18 Core tables previously created by application requests. It supports both fresh databases and the historical runtime-managed Chat, Discover, Research, OAuth, API-token, preference, Web Push and AI-usage tables. Legacy Discover rows keep a null workspace and remain personal. Existing chat read-receipt preferences are preserved and rows from schemas without the preference receive the existing default of true.
+
+Apply and verify migrations before starting the API with a DML-only role. This adoption revision has no automatic SQL downgrade because adopted tables may contain data that predates the migration. Use a pre-upgrade backup for database rollback.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

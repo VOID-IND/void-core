@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
-from src.core.database import async_session_maker, engine
+from src.core.database import async_session_maker
 from src.core.security import hash_token_sha256
 from src.models.ai_usage import GeminiUsageLog
 from src.models.user import User
@@ -18,7 +18,6 @@ from src.services.authorization_service import AuthorizationService
 
 logger = logging.getLogger(__name__)
 
-_ai_usage_table_ensured = False
 
 # Reference Google AI Studio limits per model (Free Tier vs Tier 1 Pay-as-you-go)
 MODEL_QUOTAS: Dict[str, Dict[str, Dict[str, int]]] = {
@@ -54,17 +53,6 @@ DEFAULT_MODEL_QUOTA = {
 }
 
 
-async def ensure_ai_usage_table() -> None:
-    global _ai_usage_table_ensured
-    if _ai_usage_table_ensured:
-        return
-    async with engine.begin() as conn:
-        await conn.run_sync(
-            lambda sync_conn: GeminiUsageLog.__table__.create(sync_conn, checkfirst=True)
-        )
-    _ai_usage_table_ensured = True
-
-
 def get_key_fingerprint() -> str:
     key = (settings.GEMINI_API_KEY or "").strip()
     if not key:
@@ -94,7 +82,6 @@ async def log_gemini_usage(
 ) -> None:
     """Persist Gemini API call telemetry (tokens from usageMetadata, status, latency)."""
     try:
-        await ensure_ai_usage_table()
         usage = (resp_json or {}).get("usageMetadata") or {}
         prompt_tokens = int(usage.get("promptTokenCount") or 0)
         completion_tokens = int(usage.get("candidatesTokenCount") or 0)
@@ -158,7 +145,6 @@ class AiUsageService:
         current_user: Optional[User] = None,
         auth_service: Optional[AuthorizationService] = None,
     ) -> Dict[str, Any]:
-        await ensure_ai_usage_table()
         selected_tier = "tier1" if tier == "tier1" else "free"
         fp = get_key_fingerprint()
 

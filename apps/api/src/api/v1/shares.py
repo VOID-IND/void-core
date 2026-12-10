@@ -222,9 +222,7 @@ async def view_shared_brief(
 
 
 async def _resolve_research_share(token: str, current_user: Optional[User], db: AsyncSession) -> Optional[Dict[str, Any]]:
-    from src.api.v1.researches import ensure_researches_table
 
-    await ensure_researches_table()
     res_stmt = select(Research).where(
         Research.is_deleted.is_(False),
         func.jsonb_extract_path_text(Research.custom_field_values, "share_config", "token") == token,

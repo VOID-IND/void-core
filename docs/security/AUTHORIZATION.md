@@ -91,6 +91,8 @@ permission_inheritance_sources:
 
 ## 4. Query-Level Isolation & Leak Prevention
 
+Core role resolution excludes workspace-scoped private users outside their issuing workspace even if a stale membership exists. Chat context queries require workspace access and a matching workspace-level capability or a resource grant scoped to that same workspace. Thread operations require both current workspace access and thread participation. Uploaded files can be accessed by their uploader or current participants of a thread that contains the file. Sending a stored attachment requires uploader ownership and a match with the thread workspace. Push recipients are checked against current workspace access.
+
 To guarantee zero accidental discovery across Search, Global Calendar, Notifications, and API lists:
 1. **Repository Security Clauses**: All SQL queries append an authorization filter:
    ```sql

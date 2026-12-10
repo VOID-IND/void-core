@@ -1,6 +1,10 @@
 # Platform evolution audit
 
-Reviewed 2026-12-11 against Core commit `0ba8dec`. Status describes checked-in evidence. Hosted settings and production behavior require separate verification.
+Reviewed 2026-12-11 against Core commit `0ba8dec`. Status describes the original audit snapshot. Hosted settings and production behavior require separate verification.
+
+### Local follow-up
+
+Revision `0012_core_schema` aligns Alembic and the ORM for the clean and legacy databases tested, and removes runtime schema initialization. Two-workspace API tests cover project, search, MCP and chat boundaries, including resource grants, private identities, attachments and revocation. See the [session handoff](SESSION_HANDOFF.md) for the verification scope and open deployment work.
 
 ## Current architecture
 
