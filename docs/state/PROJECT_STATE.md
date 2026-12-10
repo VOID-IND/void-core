@@ -10,6 +10,8 @@
 
 - Added revision `0014_app_lifecycle` for verified declarative packages and workspace installation transitions. Verified clean and legacy upgrades with `alembic check` and tested permission escalation, revision conflicts, revocation and eligible rollback on local PostgreSQL.
 
+- Added `0015_extension_storage` for installation-owned collections, schema validation and transactional quotas. Short-lived scoped tokens are invalidated by expiry, direct revocation, lifecycle revision changes or publisher artifact revocation. [Storage contract](../architecture/EXTENSION_ARCHITECTURE.md#installation-scoped-extension-storage)
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10

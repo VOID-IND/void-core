@@ -5,8 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_access_user
-from src.core.config import settings
+from src.api.deps import get_current_access_user, read_bounded_body, require_private_app_registry
 from src.core.database import get_db
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppOffer
 from src.models.user import User
@@ -31,11 +30,6 @@ from src.services.app_registry_service import AppRegistryService
 PLATFORM_API_VERSION = "1.0.0"
 
 
-def _require_registry_enabled() -> None:
-    if not settings.PRIVATE_APP_REGISTRY_ENABLED:
-        raise HTTPException(status_code=404, detail="Not Found")
-
-
 def _service(db: Annotated[AsyncSession, Depends(get_db)]) -> AppRegistryService:
     return AppRegistryService(db)
 
@@ -43,7 +37,7 @@ def _service(db: Annotated[AsyncSession, Depends(get_db)]) -> AppRegistryService
 router = APIRouter(
     prefix="/app-registry",
     tags=["Private App Registry"],
-    dependencies=[Depends(_require_registry_enabled)],
+    dependencies=[Depends(require_private_app_registry)],
 )
 
 Actor = Annotated[User, Depends(get_current_access_user)]
@@ -62,18 +56,6 @@ def _offer_response(
         artifact=ArtifactResponse.model_validate(artifact) if artifact is not None else None,
         created_at=offer.created_at,
     )
-
-
-async def _bounded_body(request: Request, media_type: str, maximum: int) -> bytes:
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if content_type != media_type:
-        raise HTTPException(status_code=415, detail=f"Expected {media_type}.")
-    raw = bytearray()
-    async for chunk in request.stream():
-        if len(raw) + len(chunk) > maximum:
-            raise HTTPException(status_code=413, detail="Request body exceeds the registry size limit.")
-        raw.extend(chunk)
-    return bytes(raw)
 
 
 @router.post("/publishers", response_model=ResponseEnvelope[PublisherResponse], status_code=status.HTTP_201_CREATED)
@@ -99,7 +81,7 @@ async def list_publishers(actor: Actor, registry: Registry, before: UUID | None 
     },
 )
 async def publish_app_version(publisher_id: UUID, request: Request, actor: Actor, registry: Registry):
-    raw = await _bounded_body(request, "application/json", MAX_MANIFEST_BYTES)
+    raw = await read_bounded_body(request, "application/json", MAX_MANIFEST_BYTES)
 
     try:
         manifest = parse_extension_manifest(raw, platform_api_version=PLATFORM_API_VERSION)
@@ -136,7 +118,7 @@ async def admit_artifact(
     publisher_id: UUID, version_id: UUID, request: Request, actor: Actor, registry: Registry,
     digest: Annotated[str, Header(alias="X-Artifact-SHA256", pattern=r"^[0-9a-f]{64}$")],
 ):
-    raw = await _bounded_body(request, "application/zip", MAX_ARTIFACT_BYTES)
+    raw = await read_bounded_body(request, "application/zip", MAX_ARTIFACT_BYTES)
     artifact = await registry.admit_artifact(actor, publisher_id, version_id, raw, digest, PLATFORM_API_VERSION)
     return ResponseEnvelope(data=ArtifactResponse.model_validate(artifact))
 

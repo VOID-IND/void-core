@@ -43,8 +43,8 @@ After checking the private organization repository and Vercel integration, add p
 
 1. Local Core baseline complete. Revision `0012_core_schema` adopts the runtime schema, and PostgreSQL integration tests cover two-workspace boundaries. Review hosted rollout separately. Keep extending isolation coverage as new Core and extension APIs are introduced.
 2. Add publisher/member ownership, application identity, immutable releases/artifact digests, scoped installations, consent and audit rows. Use UUIDv7 for new entities and explicit foreign-key deletion behavior. Resolve updates with transactional compare-and-swap or row locks. Reinstall creates a new credential identity and follows explicit retained-data policy.
-3. Add collections, records and indexes with composite keys tying records to their installation and namespace. Keep secrets in an encrypted vault boundary. Keep app jobs and transactional outbox entries isolated and revocable.
-4. Intersect installed scope, caller capability and resource policy for user actions. Use short-lived, audience-limited installation credentials for approved background operations. Require current state, grant and version checks on every request.
+3. Installation-owned collection records, bounded schema validation, quotas and pagination are implemented for the private preview. Keep secrets in an encrypted vault boundary. Keep app jobs and transactional outbox entries isolated and revocable.
+4. Short-lived storage credentials enforce installation scope, current revision and artifact revocation. Intersect installed scope, caller capability and resource policy for broader user actions. Use short-lived, audience-limited installation credentials for approved background operations. Require current state, grant and version checks on every request.
 
 ## Business and developer program
 

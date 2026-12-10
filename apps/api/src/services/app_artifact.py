@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
-import json
 import stat
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as CompressionError
@@ -11,14 +10,11 @@ from zlib import error as CompressionError
 from pydantic import ValidationError
 
 from src.schemas.extension_manifest import parse_extension_manifest
+from src.services.extension_storage_schema import canonical_json, collection_validator, json_object
 
 MAX_ARTIFACT_BYTES = 512 * 1024
 MAX_MEMBER_BYTES = 256 * 1024
 MAX_EXPANDED_BYTES = 2 * 1024 * 1024
-
-
-def canonical_json(document: object) -> bytes:
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
 
 
 @dataclass(frozen=True)
@@ -27,17 +23,16 @@ class VerifiedArtifact:
     storage_digest: str
 
 
-def _json_object(raw: bytes) -> dict:
-    def unique(pairs):
-        fields = dict(pairs)
-        if len(fields) != len(pairs):
-            raise ValueError("Duplicate keys in artifact JSON.")
-        return fields
-
-    payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-    if not isinstance(payload, dict):
-        raise ValueError("Artifact UI and schema files must be JSON objects.")
-    return payload
+def load_collection_schemas(payload: bytes, paths: set[str]) -> dict[str, bytes]:
+    """Read schemas from previously verified, pinned bytes."""
+    try:
+        with ZipFile(BytesIO(payload)) as archive:
+            schemas = {path: archive.read(path) for path in paths}
+    except (BadZipFile, CompressionError, EOFError, KeyError) as exc:
+        raise ValueError("Pinned artifact collection schema is unavailable.") from exc
+    for raw in schemas.values():
+        collection_validator(raw)
+    return schemas
 
 
 def verify_artifact(
@@ -83,8 +78,10 @@ def verify_artifact(
 
             collection_schemas = {}
             for filename in sorted(expected - {"manifest.json"}):
-                document = canonical_json(_json_object(archive.read(filename)))
+                raw_document = archive.read(filename)
+                document = canonical_json(json_object(raw_document))
                 if filename in schema_paths:
+                    collection_validator(raw_document)
                     collection_schemas[filename] = sha256(document).hexdigest()
             storage_contract = {
                 "collections": sorted(

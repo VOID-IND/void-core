@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Installation-scoped storage handoff · 2026-12-11
+
+- Revision `0015_extension_storage` adds hashed five-minute storage credentials, installation-owned collection records, transactional quotas and UUID cursor pagination to the disabled-by-default private registry.
+- Added bounded Draft 2020-12 validation on artifact admission and record writes. Existing installations mint credentials against their pinned artifact after verifying the storage schemas. Updates cannot change populated storage contracts without a future data migration workflow.
+- The full local API suite passed 87 tests, including six storage integration tests. `alembic check`, empty storage downgrade and re-upgrade, and preservation of a populated revision-0014 installation passed on disposable PostgreSQL. An independent-transaction race at a one-record quota admitted exactly one write.
+- Next local slice can connect the storage API to the VDK and declarative module host. Runtime execution, credential delivery to custom UI and production rollout remain separate.
+
 ## Artifact and installation lifecycle handoff · 2026-12-11
 
 - Revision `0014_app_lifecycle` adds immutable verified declarative ZIP artifacts, installation revision checks and transition records. Legacy installations retain their identity and enter pending verification until reconsented against a verified artifact.

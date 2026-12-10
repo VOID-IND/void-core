@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import decode_token, hash_token_sha256
 from src.models.user import User
@@ -146,3 +147,20 @@ def get_workspace_service(db: Annotated[AsyncSession, Depends(get_db)]) -> Works
 
 def get_authorization_service(db: Annotated[AsyncSession, Depends(get_db)]) -> AuthorizationService:
     return AuthorizationService(db)
+
+
+def require_private_app_registry() -> None:
+    if not settings.PRIVATE_APP_REGISTRY_ENABLED:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+async def read_bounded_body(request: Request, media_type: str, maximum: int) -> bytes:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != media_type:
+        raise HTTPException(status_code=415, detail=f"Expected {media_type}.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > maximum:
+            raise HTTPException(status_code=413, detail="Request body exceeds the size limit.")
+        raw.extend(chunk)
+    return bytes(raw)

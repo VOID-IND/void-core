@@ -12,6 +12,8 @@ Revision `0013_app_registry` adds publisher ownership, stable application keys, 
 
 Revision `0014_app_lifecycle` adds size-bounded verified package bytes, one-way artifact revocation, installation revisions and transition records. It preserves existing metadata-only installations as pending verification with no effective grant. Registry rows prevent downgrading across 0014 once artifact or transition data exists. Use a pre-upgrade backup for a populated rollback. [Artifact and lifecycle ADR](../decisions/0010-verified-artifacts-installation-lifecycle.md)
 
+Revision `0015_extension_storage` adds installation-scoped storage credentials, logical collections and JSONB records. Composite foreign keys preserve workspace, installation and collection ownership. Quotas use a canonical JSON byte count under the installation lock. Downgrade is blocked when records exist. [Storage ADR](../decisions/0011-installation-scoped-storage.md)
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

@@ -24,11 +24,11 @@ JSON Schema covers the structural contract. Server validation also enforces name
 
 Read manifests by explicit version. Changes that break v1 consumers require a distinct contract version and an explicit migration with fixture coverage. Preserve accepted release manifests as immutable metadata. The preview records exactly which manifest and permissions the workspace approved. The artifact workflow binds an independently verified artifact digest to that manifest. Present permission changes before activation and require fresh consent for escalation.
 
-The private preview records version offers and installation consent. Workspace and project contribution rendering, extension storage APIs, runtime credentials, full VDK and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
+The private preview records version offers and installation consent. Workspace and project contribution rendering, broader runtime credentials, full VDK and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
 
 ## Private registry preview
 
-Enable `PRIVATE_APP_REGISTRY_ENABLED=true` in a local API process after applying Alembic `0014_app_lifecycle`. Registry operations use the human session access token in the Authorization header. Publisher operations require a verified standard account. Workspace offer and installation management requires `workspace.settings`; workspace-scoped private accounts cannot consent.
+Enable `PRIVATE_APP_REGISTRY_ENABLED=true` in a local API process after applying the current Alembic head. Registry operations use the human session access token in the Authorization header. Publisher operations require a verified standard account. Workspace offer and installation management requires `workspace.settings`; workspace-scoped private accounts cannot consent.
 
 All routes below use `/api/v1/app-registry`. List routes take an optional `before` record ID and `limit` (default 25, maximum 100). A 404 also covers publisher or release IDs outside the caller's ownership. Each successful response uses the Core data envelope.
 
@@ -45,7 +45,7 @@ All routes below use `/api/v1/app-registry`. List routes take an optional `befor
 
 The registry tests host API compatibility against preview version `1.0.0`. It hashes the validated manifest as compact ASCII-escaped JSON with sorted object keys, retaining array order. Workspace managers must copy the returned digest and approve the exact declared scope set, even when it is empty. Repeating an identical publication, offer or consent returns the stored result. Conflicting versions or consent return 409. The preview pins one installed release per application per workspace. Use the update or rollback endpoints to change releases.
 
-The digest covers the manifest. The separate artifact digest binds the stored package. Execution and application credentials are future work. The offer and consent rows record their actors and timestamps. User account removal clears actor references according to the database foreign keys. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
+The digest covers the manifest. The separate artifact digest binds the stored package. Installation-scoped storage credentials are available. Application execution and broader runtime credentials remain future work. The offer and consent rows record their actors and timestamps. User account removal clears actor references according to the database foreign keys. [Registry ADR](../decisions/0009-private-app-registry-consent.md)
 
 ### Package verification and installation lifecycle
 
@@ -65,3 +65,27 @@ First installation requires the offered `artifact_digest` in addition to the man
 Each successful transition increments the revision. Stale requests return 409 and can be retried after reading the current installation. The `effective_scopes` response is empty for pending or revoked installations and when the pinned artifact is revoked. The current grant and historical events remain separately inspectable. Rollback changes the version and scope record. It does not restore stored data or perform schema migrations.
 
 Installations carried over from revision 0013 are pending verification. Upload an artifact for the previously installed version and repeat the first-install consent endpoint to bind it in place. See [ADR 0010](../decisions/0010-verified-artifacts-installation-lifecycle.md).
+
+## Installation-scoped extension storage
+
+Apply Alembic `0015_extension_storage` and enable the existing private registry preview in a local process. A standard human access token with `workspace.settings` can issue a storage credential using:
+
+- `POST /api/v1/app-registry/workspaces/{workspace_id}/installations/{installation_id}/storage-credentials` with `{"scopes":["storage:read","storage:write"]}` or a smaller consented subset.
+- `DELETE /api/v1/app-registry/workspaces/{workspace_id}/installations/{installation_id}/storage-credentials/{credential_id}` to revoke a credential.
+
+The issue response returns a bearer token once, with its ID and expiry. It lasts five minutes and is limited to storage. Issuance allows up to 16 unexpired credential rows per installation, including recently revoked rows. Expired rows are pruned during issuance. A change to the installation revision invalidates all previous tokens for that installation. Installation revocation and artifact revocation also invalidate affected tokens. Records are retained and remain isolated.
+
+Send this token to the following `/api/v1/extension-storage` routes. Workspace and installation are derived from the credential.
+
+| Method and path | Scope and behavior |
+| --- | --- |
+| `GET /collections` | `storage:read`. Lists declared collection names and schema versions. |
+| `GET /collections/{name}/records` | `storage:read`. Optional `after` and `limit`. Returns `items` and an exclusive `next_cursor`. Default 25 and maximum 100 records per page. |
+| `GET /collections/{name}/records/{record_id}` | `storage:read`. Returns one record. |
+| `POST /collections/{name}/records` | `storage:write`. Accepts a JSON object and returns the generated record. |
+| `PUT /collections/{name}/records/{record_id}` | `storage:write`. Replaces the entire JSON object. |
+| `DELETE /collections/{name}/records/{record_id}` | `storage:write`. Deletes a record and releases its quota. |
+
+Collection schemas come from the verified package. The supported Draft 2020-12 profile has an object root. It supports `type`, `properties`, `required`, boolean `additionalProperties`, single-schema `items`, size and numeric bounds, scalar `const` and scalar `enum`, and `title` and `description`. References, regex patterns and combinators are rejected. Schemas are limited to 32 KiB, 256 schema nodes and 12 levels below the root.
+
+Storage allows 1,000 records and 4 MiB of compact canonical JSON per installation, across all collections, with at most 16 KiB per record. Exceeding the installation quota returns 409. Writes and deletes serialize with lifecycle changes. An update that changes the storage contract is rejected while any records exist for that installation. The cursor represents record ID order within the authorized collection and remains usable if the preceding record is deleted. [Storage ADR](../decisions/0011-installation-scoped-storage.md)

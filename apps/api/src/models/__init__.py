@@ -46,8 +46,13 @@ from src.models.app_registry import (
     WorkspaceInstallationEvent,
 )
 
+from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
+
 __all__ = [
     "Base",
+    "ExtensionCollection",
+    "ExtensionRecord",
+    "ExtensionStorageCredential",
     "AppPublisher",
     "RegistryApp",
     "RegistryAppArtifact",

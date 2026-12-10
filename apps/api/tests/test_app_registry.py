@@ -1,6 +1,6 @@
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -11,13 +11,15 @@ from zipfile import ZipFile, ZipInfo
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, Response
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.core.config import settings
-from src.core.security import create_access_token, create_mcp_oauth_access_token, create_refresh_token
+from src.core.security import create_access_token, create_mcp_oauth_access_token, create_refresh_token, hash_token_sha256
 from src.models import User, Workspace, WorkspaceMembership
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
+from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
+from src.services import extension_storage_service as storage_limits
 
 ROOT = "/api/v1/app-registry"
 MANIFEST_SAMPLE = Path(__file__).resolve().parents[3] / "packages/app-specification/examples/notes.manifest.json"
@@ -495,3 +497,262 @@ async def test_legacy_installation_requires_verified_artifact_and_reconsent(regi
     assert bound["id"] == prior["id"]
     assert bound["artifact_digest"] == artifact["digest"]
     assert data(await registry.client.get(f"{path}/{bound['id']}/events", headers=admin))[0]["action"] == "verify"
+
+
+STORAGE = "/api/v1/extension-storage"
+NOTES = f"{STORAGE}/collections/notes/records"
+NOTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "labels": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+    },
+    "required": ["title"],
+    "additionalProperties": False,
+}
+
+
+def storage_auth(credential: dict) -> dict[str, str]:
+    return {"Authorization": f"Bearer {credential['token']}"}
+
+
+def credential_path(registry: RegistryFixture, workspace: Workspace, installation: dict) -> str:
+    return f"{registry.workspace_path(workspace, 'installations')}/{installation['id']}/storage-credentials"
+
+
+async def install_for(
+    registry: RegistryFixture, release: dict, artifact: dict, workspace: Workspace, manager: User
+) -> dict:
+    return data(await registry.client.post(
+        registry.workspace_path(workspace, "installations"),
+        headers=session_headers(manager),
+        json=consent_for(release, artifact),
+    ))
+
+
+async def mint(
+    registry: RegistryFixture, installation: dict, scopes: list[str],
+    workspace: Workspace | None = None, manager: User | None = None,
+) -> dict:
+    response = await registry.client.post(
+        credential_path(registry, workspace or registry.workspace, installation),
+        headers=session_headers(manager or registry.administrator),
+        json={"scopes": scopes},
+    )
+    assert response.headers["cache-control"] == "no-store"
+    return data(response, 201)
+
+
+def note_schema_files(manifest: dict, schema: dict = NOTE_SCHEMA) -> dict:
+    return {manifest["storage"]["collections"][0]["schemaPath"]: schema}
+
+
+async def test_extension_collection_validates_and_pages_records(registry, registry_manifest):
+    pub = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    installation = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    auth = storage_auth(await mint(registry, installation, ["storage:read", "storage:write"]))
+    assert data(await registry.client.get(f"{STORAGE}/collections", headers=auth)) == [{"name": "notes", "schema_version": 1}]
+    assert data(await registry.client.get(NOTES, headers=auth)) == {"items": [], "next_cursor": None}
+
+    for invalid in ({}, {"title": ""}, {"title": "x", "extra": True}, {"title": "x", "labels": [1]}):
+        response = await registry.client.post(NOTES, headers=auth, json=invalid)
+        assert response.status_code == 422
+    assert (await registry.client.post(NOTES, headers=auth, json={"title": "x" * 17000})).status_code == 413
+    duplicate = await registry.client.post(
+        NOTES, headers={**auth, "Content-Type": "application/json"}, content=b'{"title":"one","title":"two"}'
+    )
+    assert duplicate.status_code == 422
+
+    first = data(await registry.client.post(NOTES, headers=auth, json={"title": "One"}), 201)
+    second = data(await registry.client.post(NOTES, headers=auth, json={"title": "Two"}), 201)
+    first, second = sorted([first, second], key=lambda item: UUID(item["id"]))
+    first_page = data(await registry.client.get(NOTES, headers=auth, params={"limit": 1}))
+    assert first_page == {"items": [first], "next_cursor": first["id"]}
+    assert (await registry.client.delete(f"{NOTES}/{first['id']}", headers=auth)).status_code == 204
+    next_page = data(await registry.client.get(NOTES, headers=auth, params={"limit": 1, "after": first_page["next_cursor"]}))
+    assert next_page == {"items": [second], "next_cursor": None}
+    replaced = data(await registry.client.put(f"{NOTES}/{second['id']}", headers=auth, json={"title": "Replaced"}))
+    assert replaced["data"] == {"title": "Replaced"}
+    assert data(await registry.client.get(f"{NOTES}/{second['id']}", headers=auth)) == replaced
+    assert (await registry.client.get(f"{STORAGE}/collections/unknown/records", headers=auth)).status_code == 404
+
+
+async def test_storage_quota_counts_all_collections_and_recovers_after_delete(registry, registry_manifest, monkeypatch):
+    monkeypatch.setattr(storage_limits, "MAX_INSTALLATION_RECORDS", 2)
+    monkeypatch.setattr(storage_limits, "MAX_INSTALLATION_BYTES", 45)
+    registry_manifest["storage"]["collections"].append(
+        {"name": "archive", "schemaPath": "schemas/archive.json", "schemaVersion": 1}
+    )
+    pub = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    installation = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    auth = storage_auth(await mint(registry, installation, ["storage:read", "storage:write"]))
+    archive = f"{STORAGE}/collections/archive/records"
+    record = data(await registry.client.post(NOTES, headers=auth, json={"title": "one"}), 201)
+    data(await registry.client.post(archive, headers=auth, json={"title": "two"}), 201)
+
+    overflow = await registry.client.post(archive, headers=auth, json={"title": "three"})
+    assert overflow.status_code == 409
+    replace = f"{NOTES}/{record['id']}"
+    overflow = await registry.client.put(replace, headers=auth, json={"title": "x" * 30})
+    assert overflow.status_code == 409
+    assert data(await registry.client.get(replace, headers=auth))["data"] == {"title": "one"}
+    assert (await registry.client.delete(replace, headers=auth)).status_code == 204
+    data(await registry.client.post(archive, headers=auth, json={"title": "fits again"}), 201)
+
+
+async def test_same_app_installations_isolate_records_and_credentials_between_workspaces(
+    registry, registry_manifest, db_sessions,
+):
+    async with db_sessions() as db:
+        db.add(WorkspaceMembership(workspace_id=registry.second_workspace.id, user_id=registry.publisher.id, role="member"))
+        await db.commit()
+
+    pub = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    data(await registry.offer(pub["id"], release["id"], registry.second_workspace))
+    first = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    second = await install_for(registry, release, artifact, registry.second_workspace, registry.second_owner)
+    first_credential = await mint(registry, first, ["storage:read", "storage:write"])
+    second_credential = await mint(registry, second, ["storage:read", "storage:write"],
+                                   registry.second_workspace, registry.second_owner)
+    first_auth, second_auth = storage_auth(first_credential), storage_auth(second_credential)
+    first_record = data(await registry.client.post(NOTES, headers=first_auth, json={"title": "First"}), 201)
+    second_record = data(await registry.client.post(NOTES, headers=second_auth, json={"title": "Second"}), 201)
+
+    assert data(await registry.client.get(NOTES, headers=first_auth))["items"] == [first_record]
+    assert data(await registry.client.get(NOTES, headers=second_auth))["items"] == [second_record]
+    foreign_record = f"{NOTES}/{second_record['id']}"
+    assert (await registry.client.get(foreign_record, headers=first_auth)).status_code == 404
+    assert (await registry.client.put(foreign_record, headers=first_auth, json={"title": "Other"})).status_code == 404
+    assert (await registry.client.delete(foreign_record, headers=first_auth)).status_code == 404
+    assert (await registry.client.get(NOTES, headers=session_headers(registry.administrator))).status_code == 401
+    assert (await registry.client.get("/api/v1/workspaces", headers=first_auth)).status_code == 401
+
+    second_manager = session_headers(registry.second_owner)
+    mismatched = credential_path(registry, registry.second_workspace, first)
+    assert (await registry.client.post(mismatched, headers=second_manager, json={"scopes": ["storage:read"]})).status_code == 404
+    wrong_revoke = f"{credential_path(registry, registry.second_workspace, second)}/{first_credential['id']}"
+    assert (await registry.client.delete(wrong_revoke, headers=second_manager)).status_code == 404
+
+    async with db_sessions() as db:
+        foreign_collection = await db.scalar(select(ExtensionCollection).where(
+            ExtensionCollection.installation_id == UUID(second["id"])
+        ))
+        db.add(ExtensionRecord(
+            workspace_id=registry.workspace.id, installation_id=UUID(first["id"]),
+            collection_id=foreign_collection.id, schema_version=1, data={"title": "Mismatch"},
+            size_bytes=20, updated_at=datetime.now(timezone.utc),
+        ))
+        with pytest.raises(IntegrityError, match="fk_extension_record_collection"):
+            await db.flush()
+        await db.rollback()
+
+
+    first_manager = session_headers(registry.administrator)
+    revoked = await registry.client.post(
+        f"{registry.workspace_path(registry.workspace, 'installations')}/{first['id']}/revoke",
+        headers=first_manager,
+        json={"expected_revision": first["revision"]},
+    )
+    assert data(revoked)["status"] == "revoked"
+    assert (await registry.client.get(NOTES, headers=first_auth)).status_code == 401
+    assert data(await registry.client.get(NOTES, headers=second_auth))["items"] == [second_record]
+
+async def test_storage_credentials_enforce_scope_expiry_and_individual_revocation(
+    registry, registry_manifest, db_sessions, monkeypatch,
+):
+    pub = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    installation = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    path = credential_path(registry, registry.workspace, installation)
+    manager = session_headers(registry.administrator)
+    assert (await registry.client.post(path, headers=session_headers(registry.member),
+                                       json={"scopes": ["storage:read"]})).status_code == 403
+    monkeypatch.setattr(storage_limits, "MAX_CREDENTIALS_PER_WINDOW", 2)
+    read = await mint(registry, installation, ["storage:read"])
+    write = await mint(registry, installation, ["storage:write"])
+    assert (await registry.client.get(NOTES, headers=storage_auth(read))).status_code == 200
+    assert (await registry.client.get(NOTES, headers=storage_auth(write))).status_code == 403
+    assert (await registry.client.post(NOTES, headers=storage_auth(read), json={"title": "Denied"})).status_code == 403
+
+    async with db_sessions() as db:
+        row = await db.get(ExtensionStorageCredential, UUID(read["id"]))
+        assert row.token_hash == hash_token_sha256(read["token"])
+        assert row.expires_at - datetime.now(timezone.utc) <= timedelta(minutes=5)
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db.commit()
+    assert (await registry.client.get(NOTES, headers=storage_auth(read))).status_code == 401
+
+    replacement = await mint(registry, installation, ["storage:read"])
+    assert (await registry.client.post(path, headers=manager, json={"scopes": ["storage:read"]})).status_code == 429
+    assert (await registry.client.delete(f"{path}/{write['id']}", headers=manager)).status_code == 204
+    assert (await registry.client.post(NOTES, headers=storage_auth(write), json={"title": "Revoked"})).status_code == 401
+    assert (await registry.client.get(NOTES, headers=storage_auth(replacement))).status_code == 200
+
+
+async def test_storage_credentials_follow_lifecycle_and_preserve_compatible_records(registry, registry_manifest):
+    pub = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    auth = storage_auth(await mint(registry, installed, ["storage:read", "storage:write"]))
+    record = data(await registry.client.post(NOTES, headers=auth, json={"title": "Persist"}), 201)
+
+    manager = session_headers(registry.administrator)
+    endpoint = f"{registry.workspace_path(registry.workspace, 'installations')}/{installed['id']}"
+    changed = dict(registry_manifest, version="0.2.0")
+    changed_release, changed_artifact = await offered_package(
+        registry, pub, changed, note_schema_files(changed, {"type": "object"})
+    )
+    blocked = await registry.client.post(
+        f"{endpoint}/update", headers=manager, json=transition_for(changed_release, changed_artifact, installed)
+    )
+    assert blocked.status_code == 409 and "data migration" in blocked.json()["detail"]
+
+    compatible = dict(registry_manifest, version="0.3.0")
+    newer, newer_artifact = await offered_package(registry, pub, compatible, note_schema_files(compatible))
+    upgraded = data(await registry.client.post(
+        f"{endpoint}/update", headers=manager, json=transition_for(newer, newer_artifact, installed)
+    ))
+    assert (await registry.client.get(NOTES, headers=auth)).status_code == 401
+    after_update = storage_auth(await mint(registry, upgraded, ["storage:read"]))
+    assert data(await registry.client.get(f"{NOTES}/{record['id']}", headers=after_update)) == record
+
+    restored = data(await registry.client.post(
+        f"{endpoint}/rollback", headers=manager, json=transition_for(release, artifact, upgraded)
+    ))
+    assert (await registry.client.get(NOTES, headers=auth)).status_code == 401
+    assert (await registry.client.get(NOTES, headers=after_update)).status_code == 401
+    current = storage_auth(await mint(registry, restored, ["storage:read"]))
+    assert data(await registry.client.get(NOTES, headers=current))["items"] == [record]
+
+    data(await registry.client.post(f"{endpoint}/revoke", headers=manager, json={"expected_revision": restored["revision"]}))
+    assert (await registry.client.get(NOTES, headers=current)).status_code == 401
+    cannot_mint = await registry.client.post(
+        credential_path(registry, registry.workspace, restored), headers=manager, json={"scopes": ["storage:read"]}
+    )
+    assert cannot_mint.status_code == 409
+
+
+async def test_artifact_revocation_blocks_storage_and_unsupported_schemas_fail_admission(registry, registry_manifest):
+    pub = data(await registry.create_publisher(), 201)
+    release = data(await registry.publish(pub["id"], registry_manifest))
+    raw = package_for(registry_manifest, note_schema_files(registry_manifest, {
+        "type": "object", "properties": {"title": {"$ref": "#/local-example"}},
+    }))
+    assert (await registry.upload(pub["id"], release["id"], raw)).status_code == 422
+
+    registry_manifest["permissions"]["scopes"].remove("storage:write")
+    registry_manifest["version"] = "0.2.0"
+    release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    credential = await mint(registry, installed, ["storage:read"])
+    manager = session_headers(registry.administrator)
+    cannot_expand = await registry.client.post(
+        credential_path(registry, registry.workspace, installed), headers=manager, json={"scopes": ["storage:write"]}
+    )
+    assert cannot_expand.status_code == 403
+    revoke = f"{ROOT}/publishers/{pub['id']}/versions/{release['id']}/artifact/revoke"
+    data(await registry.client.post(revoke, headers=session_headers(registry.publisher)))
+    assert (await registry.client.get(NOTES, headers=storage_auth(credential))).status_code == 401

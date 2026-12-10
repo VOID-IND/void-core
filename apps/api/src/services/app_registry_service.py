@@ -20,6 +20,7 @@ from src.models.app_registry import (
     WorkspaceAppOffer,
     WorkspaceInstallationEvent,
 )
+from src.models.extension_storage import ExtensionRecord
 from src.models.user import User
 from src.schemas.app_registry import (
     PublisherCreate,
@@ -29,7 +30,8 @@ from src.schemas.app_registry import (
     WorkspaceScopeConsent,
 )
 from src.schemas.extension_manifest import ExtensionManifest
-from src.services.app_artifact import canonical_json, verify_artifact
+from src.services.app_artifact import verify_artifact
+from src.services.extension_storage_schema import canonical_json
 from src.services.authorization_service import AuthorizationService
 
 
@@ -52,7 +54,7 @@ class AppRegistryService:
             raise HTTPException(status_code=404, detail="Publisher not found.")
         return publisher
 
-    async def _require_workspace_manager(self, actor: User, workspace_id: UUID) -> None:
+    async def require_workspace_manager(self, actor: User, workspace_id: UUID) -> None:
         if actor.is_private_member:
             raise HTTPException(status_code=403, detail="A standard account is required for workspace app consent.")
         await self.auth.assert_capability(actor, workspace_id, "workspace.settings")
@@ -210,7 +212,7 @@ class AppRegistryService:
     async def list_offers(
         self, actor: User, workspace_id: UUID, before: UUID | None, limit: int
     ) -> list[tuple[WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact | None]]:
-        await self._require_workspace_manager(actor, workspace_id)
+        await self.require_workspace_manager(actor, workspace_id)
         query = (
             select(WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact)
             .join(RegistryAppVersion, RegistryAppVersion.id == WorkspaceAppOffer.version_id)
@@ -274,7 +276,7 @@ class AppRegistryService:
     async def install(
         self, actor: User, workspace_id: UUID, payload: WorkspaceInstallationCreate
     ) -> WorkspaceAppInstallation:
-        await self._require_workspace_manager(actor, workspace_id)
+        await self.require_workspace_manager(actor, workspace_id)
         release = await self._offered_release(workspace_id, payload)
         approved_scopes = self._scopes(release)
         self._check_approval(approved_scopes, payload)
@@ -315,7 +317,7 @@ class AppRegistryService:
     async def _locked_installation(
         self, actor: User, workspace_id: UUID, installation_id: UUID, expected_revision: int
     ) -> WorkspaceAppInstallation:
-        await self._require_workspace_manager(actor, workspace_id)
+        await self.require_workspace_manager(actor, workspace_id)
         installation = await self.db.scalar(
             select(WorkspaceAppInstallation)
             .where(WorkspaceAppInstallation.workspace_id == workspace_id, WorkspaceAppInstallation.id == installation_id)
@@ -338,6 +340,21 @@ class AppRegistryService:
         if release.app_id != installation.app_id or release.id == installation.version_id:
             raise HTTPException(status_code=409, detail="Target must be a different version of the installed app.")
         artifact = await self._verified_artifact(payload)
+
+        current_schema = await self.db.scalar(
+            select(RegistryAppArtifact.storage_digest).where(
+                RegistryAppArtifact.version_id == installation.version_id,
+                RegistryAppArtifact.digest == installation.artifact_digest,
+            )
+        )
+        if action == "update" and current_schema != artifact.storage_digest:
+            populated = await self.db.scalar(select(
+                select(ExtensionRecord.id)
+                .where(ExtensionRecord.workspace_id == workspace_id, ExtensionRecord.installation_id == installation.id)
+                .exists()
+            ))
+            if populated:
+                raise HTTPException(status_code=409, detail="Changing a populated storage contract requires a data migration.")
 
         if action == "update":
             current_version = await self.db.scalar(
@@ -362,12 +379,6 @@ class AppRegistryService:
             )
             if previous is None:
                 raise HTTPException(status_code=409, detail="Rollback requires a previously activated artifact.")
-            current_schema = await self.db.scalar(
-                select(RegistryAppArtifact.storage_digest).where(
-                    RegistryAppArtifact.version_id == installation.version_id,
-                    RegistryAppArtifact.digest == installation.artifact_digest,
-                )
-            )
             if current_schema != artifact.storage_digest:
                 raise HTTPException(status_code=409, detail="Rollback requires unchanged storage schemas.")
 
@@ -406,7 +417,7 @@ class AppRegistryService:
     async def list_installations(
         self, actor: User, workspace_id: UUID, before: UUID | None, limit: int
     ) -> list[tuple[WorkspaceAppInstallation, bool]]:
-        await self._require_workspace_manager(actor, workspace_id)
+        await self.require_workspace_manager(actor, workspace_id)
         query = (
             select(WorkspaceAppInstallation, RegistryAppArtifact.revoked_at.is_not(None))
             .outerjoin(
@@ -426,7 +437,7 @@ class AppRegistryService:
     async def installation_events(
         self, actor: User, workspace_id: UUID, installation_id: UUID, before: int | None, limit: int,
     ) -> list[WorkspaceInstallationEvent]:
-        await self._require_workspace_manager(actor, workspace_id)
+        await self.require_workspace_manager(actor, workspace_id)
         exists = await self.db.scalar(
             select(WorkspaceAppInstallation.id).where(
                 WorkspaceAppInstallation.workspace_id == workspace_id,
