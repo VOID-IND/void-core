@@ -9,6 +9,7 @@ from zlib import error as CompressionError
 
 from pydantic import ValidationError
 
+from src.schemas.declarative_host import BoardModule, board_module
 from src.schemas.extension_manifest import parse_extension_manifest
 from src.services.extension_storage_schema import canonical_json, collection_validator, json_object
 
@@ -33,6 +34,19 @@ def load_collection_schemas(payload: bytes, paths: set[str]) -> dict[str, bytes]
     for raw in schemas.values():
         collection_validator(raw)
     return schemas
+
+
+def read_board_modules(payload: bytes, paths: set[str]) -> dict[str, BoardModule]:
+    modules = {}
+    try:
+        with ZipFile(BytesIO(payload)) as archive:
+            for path in paths:
+                parsed = board_module(json_object(archive.read(path)))
+                if parsed is not None:
+                    modules[path] = parsed
+    except (BadZipFile, CompressionError, EOFError, KeyError, ValueError) as exc:
+        raise ValueError("Pinned artifact module is unavailable or unsupported.") from exc
+    return modules
 
 
 def verify_artifact(
@@ -77,12 +91,20 @@ def verify_artifact(
                 raise ValueError("Artifact members must exactly match the manifest-declared paths.")
 
             collection_schemas = {}
+            collections = {collection.name for collection in manifest.storage.collections}
             for filename in sorted(expected - {"manifest.json"}):
                 raw_document = archive.read(filename)
-                document = canonical_json(json_object(raw_document))
+                parsed = json_object(raw_document)
+                document = canonical_json(parsed)
                 if filename in schema_paths:
                     collection_validator(raw_document)
                     collection_schemas[filename] = sha256(document).hexdigest()
+                else:
+                    board = board_module(parsed)
+                    if board is not None and (
+                        board.collection not in collections or "storage:read" not in manifest.permissions.scopes
+                    ):
+                        raise ValueError("A hosted board needs a declared collection and storage:read.")
             storage_contract = {
                 "collections": sorted(
                     (collection.model_dump(mode="json") for collection in manifest.storage.collections),

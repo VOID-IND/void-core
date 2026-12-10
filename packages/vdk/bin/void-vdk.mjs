@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+import { createHash } from "node:crypto";
+import { realpath, readFile, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { zipSync } from "fflate";
+import { createVoidTransport } from "../index.mjs";
+
+const MAX_PACKAGE = 512 * 1024;
+const modulePath = /^ui\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.json$/;
+const schemaPath = /^schemas\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.json$/;
+const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+async function packageDirectory(directory) {
+  const root = await realpath(directory);
+  async function read(path, limit) {
+    const file = resolve(root, path);
+    if (await realpath(file) !== file) throw new Error(`Symlinked package member: ${path}`);
+    const info = await stat(file);
+    if (!info.isFile() || info.size > limit) throw new Error(`Unsupported package member: ${path}`);
+    return readFile(file);
+  }
+  const manifestBytes = await read("void.manifest.json", 64 * 1024);
+  const manifest = JSON.parse(manifestBytes);
+  if (manifest.manifestVersion !== 1 || !Array.isArray(manifest.modules) ||
+      manifest.modules.length < 1 || manifest.modules.length > 16 ||
+      !Array.isArray(manifest.storage?.collections) || manifest.storage.collections.length > 16) {
+    throw new Error("Expected a VOID v1 manifest with modules and a storage collections array.");
+  }
+  const modules = manifest.modules.map(({ entry }) => entry);
+  const schemas = manifest.storage.collections.map(({ schemaPath }) => schemaPath);
+  if (!modules.every((path) => typeof path === "string" && modulePath.test(path)) ||
+      !schemas.every((path) => typeof path === "string" && schemaPath.test(path))) {
+    throw new Error("Manifest module or collection paths are outside the supported package layout.");
+  }
+  const entries = { "manifest.json": manifestBytes };
+  let expanded = manifestBytes.length;
+  for (const path of [...new Set([...modules, ...schemas])].sort()) {
+    const bytes = await read(path, 256 * 1024);
+    JSON.parse(bytes);
+    expanded += bytes.length;
+    if (expanded > 2 * 1024 * 1024) throw new Error("Package exceeds the expanded size limit.");
+    entries[path] = bytes;
+  }
+  const artifact = zipSync(entries, { level: 0, mtime: new Date(1980, 0, 1) });
+  if (artifact.byteLength > MAX_PACKAGE) throw new Error("Package exceeds 512 KiB.");
+  return { artifact, manifest, manifestBytes };
+}
+
+function post(data) {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) };
+}
+
+async function installLocal(directory, baseUrl, workspaceId) {
+  const parsed = new URL(baseUrl);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || !uuidPattern.test(workspaceId)) {
+    throw new Error("install-local requires a loopback API URL and a workspace UUID.");
+  }
+  const token = process.env.VOID_ACCESS_TOKEN;
+  if (!token) throw new Error("Set VOID_ACCESS_TOKEN to a local human session access token.");
+  const request = createVoidTransport({ baseUrl, getToken: () => token });
+  const { artifact, manifest, manifestBytes } = await packageDirectory(directory);
+  const registry = "/app-registry";
+  const publishers = await request(`${registry}/publishers?limit=100`);
+  const publisher = publishers.find((item) => item.slug === manifest.publisher) ??
+    await request(`${registry}/publishers`, post({
+      slug: manifest.publisher, namespace: manifest.namespace, name: manifest.publisher,
+    }));
+  const versions = `${registry}/publishers/${publisher.id}/versions`;
+  const release = await request(versions, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: manifestBytes,
+  });
+  const digest = createHash("sha256").update(artifact).digest("hex");
+  await request(`${versions}/${release.id}/artifact`, {
+    method: "PUT", headers: { "Content-Type": "application/zip", "X-Artifact-SHA256": digest }, body: artifact,
+  });
+  await request(`${versions}/${release.id}/offers`, post({ workspace_id: workspaceId }));
+  const result = await request(`${registry}/workspaces/${workspaceId}/installations`, post({
+    consent: "approve", version_id: release.id, manifest_digest: release.manifest_digest,
+    artifact_digest: digest, approved_scopes: manifest.permissions.scopes,
+  }));
+  process.stdout.write(JSON.stringify(result) + "\n");
+}
+
+async function main([command, directory, target, workspaceId, approval]) {
+  if (command === "pack" && directory && target && !workspaceId) {
+    const { artifact } = await packageDirectory(directory);
+    await writeFile(target, artifact, { flag: "wx" });
+    return;
+  }
+  if (command === "install-local" && directory && target && workspaceId && approval === "--approve-manifest-scopes") {
+    await installLocal(directory, target, workspaceId);
+    return;
+  }
+  throw new Error(
+    "Usage: void-vdk pack <app-directory> <output.voidapp>\n" +
+    "       void-vdk install-local <app-directory> <loopback-api-url> <workspace-id> --approve-manifest-scopes",
+  );
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  process.stderr.write(`${error.message}\n`);
+  process.exitCode = 1;
+});

@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Declarative host and VDK handoff · 2026-12-11
+
+- `packages/vdk` supplies typed clients, deterministic packaging and a loopback-only install workflow. `examples/orbit-canvas` contains the first declarative workspace page and project tab package plus a live SDK smoke test.
+- `0016_host_storage` adds record partitions. Browser host requests use human CapBAC, current installation consent and a verified unrevoked artifact. The direct SDK credential cannot read hosted workspace and project notes. The API and web preview flags are disabled by default.
+- Verified 89 API tests, four VDK tests, the web build and Markdown check, the live CLI and SDK smoke flow, and Chrome workspace and project interactions at 375, 768 and 1440 px. Alembic passed on clean and populated disposable databases and preserved existing direct SDK records.
+- Follow [ADR 0012](../decisions/0012-declarative-host-and-vdk.md) and the [Canvas guide](../../examples/orbit-canvas/README.md). Custom UI, larger canvas primitives and independent distribution remain pending. No production changes were made.
+
 ## Installation-scoped storage handoff · 2026-12-11
 
 - Revision `0015_extension_storage` adds hashed five-minute storage credentials, installation-owned collection records, transactional quotas and UUID cursor pagination to the disabled-by-default private registry.

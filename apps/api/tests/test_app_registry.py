@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.core.config import settings
 from src.core.security import create_access_token, create_mcp_oauth_access_token, create_refresh_token, hash_token_sha256
-from src.models import User, Workspace, WorkspaceMembership
+from src.models import Project, ResourceAccessGrant, User, Workspace, WorkspaceMembership
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
 from src.services import extension_storage_service as storage_limits
@@ -756,3 +756,107 @@ async def test_artifact_revocation_blocks_storage_and_unsupported_schemas_fail_a
     revoke = f"{ROOT}/publishers/{pub['id']}/versions/{release['id']}/artifact/revoke"
     data(await registry.client.post(revoke, headers=session_headers(registry.publisher)))
     assert (await registry.client.get(NOTES, headers=storage_auth(credential))).status_code == 401
+
+
+def canvas_example():
+    root = Path(__file__).resolve().parents[3] / "examples/orbit-canvas"
+    manifest = json.loads((root / "void.manifest.json").read_bytes())
+    namespace = f"canvas-test-{uuid4().hex[:8]}"
+    manifest.update(id=f"{namespace}.canvas", publisher=namespace, namespace=namespace)
+    files = {
+        path: json.loads((root / path).read_bytes())
+        for path in ("ui/canvas.json", "schemas/note.json")
+    }
+    return manifest, files
+
+
+async def test_orbit_canvas_uses_isolated_host_partitions_and_project_permissions(registry, db_sessions):
+    manifest, files = canvas_example()
+    publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
+    release, artifact = await offered_package(registry, publisher, manifest, files)
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    manager = session_headers(registry.administrator)
+    viewer = session_headers(registry.member)
+    second_manager = session_headers(registry.second_owner)
+    modules = f"/api/v1/extension-host/workspaces/{registry.workspace.id}/modules"
+    workspace_notes = f"{modules}/{installed['id']}/workspace-canvas/notes"
+    project_notes = f"{modules}/{installed['id']}/project-canvas/notes"
+
+    async with db_sessions() as db:
+        first = Project(workspace_id=registry.workspace.id, name="Canvas project", slug="canvas-project",
+                        created_by=registry.administrator.id)
+        second = Project(workspace_id=registry.workspace.id, name="Other project", slug="other-project",
+                         created_by=registry.administrator.id)
+        foreign = Project(workspace_id=registry.second_workspace.id, name="Foreign project", slug="foreign-project",
+                          created_by=registry.second_owner.id)
+        db.add_all([first, second, foreign])
+        await db.flush()
+        db.add(ResourceAccessGrant(
+            workspace_id=registry.workspace.id, user_id=registry.member.id, resource_type="project",
+            resource_id=first.id, role="viewer",
+        ))
+        await db.commit()
+
+    first_params = {"project_id": str(first.id)}
+    second_params = {"project_id": str(second.id)}
+    workspace_module = data(await registry.client.get(modules, headers=manager))["items"][0]
+    assert workspace_module["module_id"] == "workspace-canvas"
+    assert workspace_module["can_write"] is True
+    tabs = data(await registry.client.get(modules, headers=viewer, params=first_params))["items"]
+    assert len(tabs) == 1 and tabs[0]["module_id"] == "project-canvas" and tabs[0]["can_write"] is False
+    assert (await registry.client.get(modules, headers=viewer)).status_code == 403
+    assert (await registry.client.get(project_notes, headers=viewer, params=second_params)).status_code == 403
+    assert (await registry.client.get(project_notes, headers=manager, params={"project_id": str(foreign.id)})).status_code == 404
+
+    note = {"title": "Workspace decision", "body": "Shared on this surface", "lane": "decisions"}
+    workspace_note = data(await registry.client.post(workspace_notes, headers=manager, json=note), 201)
+    assert data(await registry.client.get(project_notes, headers=viewer, params=first_params))["items"] == []
+    assert (await registry.client.post(project_notes, headers=viewer, params=first_params, json=note)).status_code == 403
+    assert (await registry.client.post(project_notes, headers=manager, params=first_params,
+                                       json=dict(note, lane="unknown"))).status_code == 422
+    project_note = data(await registry.client.post(
+        project_notes, headers=manager, params=first_params, json=dict(note, title="Project decision")
+    ), 201)
+    assert data(await registry.client.get(project_notes, headers=viewer, params=first_params))["items"] == [project_note]
+    assert data(await registry.client.get(project_notes, headers=manager, params=second_params))["items"] == []
+    assert (await registry.client.delete(f"{project_notes}/{project_note['id']}", headers=manager,
+                                         params=second_params)).status_code == 404
+    assert (await registry.client.put(f"{project_notes}/{workspace_note['id']}", headers=manager,
+                                      params=first_params, json=note)).status_code == 404
+    changed = data(await registry.client.put(f"{project_notes}/{project_note['id']}", headers=manager,
+                                             params=first_params, json=dict(project_note["data"], lane="ideas")))
+    assert changed["data"]["lane"] == "ideas"
+
+    raw_storage = storage_auth(await mint(registry, installed, ["storage:read", "storage:write"]))
+    assert data(await registry.client.get(NOTES, headers=raw_storage))["items"] == []
+    assert (await registry.client.put(f"{NOTES}/{project_note['id']}", headers=raw_storage,
+                                      json=project_note["data"])).status_code == 404
+    direct = data(await registry.client.post(NOTES, headers=raw_storage, json=dict(note, title="SDK note")), 201)
+    assert data(await registry.client.get(NOTES, headers=raw_storage))["items"] == [direct]
+
+    assert (await registry.client.delete(f"{workspace_notes}/{workspace_note['id']}", headers=manager)).status_code == 204
+    assert data(await registry.client.get(project_notes, headers=viewer, params=first_params))["items"] == [changed]
+    assert data(await registry.client.get(NOTES, headers=raw_storage))["items"] == [direct]
+
+    foreign_modules = f"/api/v1/extension-host/workspaces/{registry.second_workspace.id}/modules"
+    assert data(await registry.client.get(foreign_modules, headers=second_manager))["items"] == []
+    assert (await registry.client.get(
+        f"{foreign_modules}/{installed['id']}/workspace-canvas/notes", headers=second_manager
+    )).status_code == 404
+
+    revoke = f"{ROOT}/publishers/{publisher['id']}/versions/{release['id']}/artifact/revoke"
+    data(await registry.client.post(revoke, headers=session_headers(registry.publisher)))
+    assert data(await registry.client.get(modules, headers=manager))["items"] == []
+    assert (await registry.client.get(project_notes, headers=viewer, params=first_params)).status_code == 404
+
+
+async def test_host_admission_rejects_invalid_declarative_board(registry):
+    manifest, files = canvas_example()
+    publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
+    release = data(await registry.publish(publisher["id"], manifest))
+    invalid = dict(files["ui/canvas.json"], collection="not-declared")
+    response = await registry.upload(
+        publisher["id"], release["id"], package_for(manifest, dict(files, **{"ui/canvas.json": invalid}))
+    )
+    assert response.status_code == 422
+    assert "declared collection" in response.json()["detail"]

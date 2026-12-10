@@ -56,7 +56,7 @@ class ExtensionRecord(Base, RegistryRecord):
             ["extension_collections.workspace_id", "extension_collections.installation_id", "extension_collections.id"],
             name="fk_extension_record_collection", ondelete="CASCADE",
         ),
-        Index("ix_extension_record_scope", "workspace_id", "installation_id", "collection_id", "id"),
+        Index("ix_extension_record_scope", "workspace_id", "installation_id", "collection_id", "context_key", "id"),
         CheckConstraint("size_bytes BETWEEN 2 AND 16384", name="ck_extension_record_size"),
         CheckConstraint("schema_version >= 1", name="ck_extension_record_schema_version"),
         CheckConstraint("jsonb_typeof(data) = 'object'", name="ck_extension_record_object"),
@@ -65,6 +65,7 @@ class ExtensionRecord(Base, RegistryRecord):
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     installation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     collection_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    context_key: Mapped[str] = mapped_column(String(45), nullable=False, server_default="")
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     data: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, nullable=False)

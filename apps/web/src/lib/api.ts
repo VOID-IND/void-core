@@ -154,7 +154,7 @@ export class ApiClient {
     removeTabItem("void_post_auth_redirect");
   }
 
-  private static async tryRefresh(): Promise<boolean> {
+  public static async refreshSession(): Promise<boolean> {
     const refreshToken = this.getRefreshToken();
     if (!refreshToken) return false;
     try {
@@ -230,7 +230,7 @@ export class ApiClient {
         endpoint !== "/auth/refresh" &&
         endpoint !== "/ai/gate/unlock"
       ) {
-        const refreshed = await this.tryRefresh();
+        const refreshed = await this.refreshSession();
         if (refreshed) {
           return this.request<T>(endpoint, options, true);
         }

@@ -24,7 +24,7 @@ JSON Schema covers the structural contract. Server validation also enforces name
 
 Read manifests by explicit version. Changes that break v1 consumers require a distinct contract version and an explicit migration with fixture coverage. Preserve accepted release manifests as immutable metadata. The preview records exactly which manifest and permissions the workspace approved. The artifact workflow binds an independently verified artifact digest to that manifest. Present permission changes before activation and require fresh consent for escalation.
 
-The private preview records version offers and installation consent. Workspace and project contribution rendering, broader runtime credentials, full VDK and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
+The private preview records version offers and installation consent. Workspace and project contribution rendering and the private VDK preview are available. Broader runtime credentials and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
 
 ## Private registry preview
 
@@ -89,3 +89,11 @@ Send this token to the following `/api/v1/extension-storage` routes. Workspace a
 Collection schemas come from the verified package. The supported Draft 2020-12 profile has an object root. It supports `type`, `properties`, `required`, boolean `additionalProperties`, single-schema `items`, size and numeric bounds, scalar `const` and scalar `enum`, and `title` and `description`. References, regex patterns and combinators are rejected. Schemas are limited to 32 KiB, 256 schema nodes and 12 levels below the root.
 
 Storage allows 1,000 records and 4 MiB of compact canonical JSON per installation, across all collections, with at most 16 KiB per record. Exceeding the installation quota returns 409. Writes and deletes serialize with lifecycle changes. An update that changes the storage contract is rejected while any records exist for that installation. The cursor represents record ID order within the authorized collection and remains usable if the preceding record is deleted. [Storage ADR](../decisions/0011-installation-scoped-storage.md)
+
+## Declarative host and VDK
+
+The private host reads versioned descriptors from verified packages. Version 1 accepts `{"hostVersion":1,"type":"note-board","collection":"notes","lanes":[{"id":"ideas","title":"Ideas"}]}`. A board declares one to four unique lanes and references a collection in the same manifest. It uses records with a nonblank `title`, a text `body` and a declared `lane`. Core renders these as text and uses the existing storage schema and quota service. Entries without a host descriptor do not mount.
+
+Routes use `/api/v1/extension-host/workspaces/{workspace_id}/modules` and the human bearer access token. Pass `project_id` to discover project tabs or omit it for workspace pages. Discovery accepts an exclusive installation `before` cursor and returns `items` and `next_cursor`. Board operations append `/{installation_id}/{module_id}/notes`, use the same `project_id`, and support list, create, replace and delete. Workspace pages are initially available to workspace managers. Project boards require `project.read` to view and `project.update` to edit, together with the installation's granted scopes. The server chooses the storage partition from the resolved surface on each request.
+
+To run the preview, apply `0016_host_storage` locally, enable `PRIVATE_APP_REGISTRY_ENABLED` on the API and `NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED` on the web process, and install the example with the VDK. The workspace board opens under **Apps** and the project board opens through its Canvas view. [VDK guide](../../packages/vdk/README.md) · [ORBIT Canvas](../../examples/orbit-canvas/README.md) · [ADR 0012](../decisions/0012-declarative-host-and-vdk.md)

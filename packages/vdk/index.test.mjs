@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
+import { createHostClient, createStorageClient, createVoidTransport } from "./index.mjs";
+
+test("storage sends installation credentials only to explicitly scoped record routes", async () => {
+  const requests = [];
+  const storage = createStorageClient({
+    baseUrl: "http://127.0.0.1:3800/api/v1",
+    getToken: () => "synthetic-storage-token",
+    fetcher: async (url, options) => {
+      requests.push({ url, options });
+      return options.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : Response.json({ success: true, data: { items: [], next_cursor: null } });
+    },
+  });
+  const notes = storage.collection("notes");
+  await notes.list({ after: "record-id", limit: 10 });
+  await notes.create({ title: "VDK note" });
+  await notes.remove("record-id");
+  assert.equal(requests[0].url, "http://127.0.0.1:3800/api/v1/extension-storage/collections/notes/records?after=record-id&limit=10");
+  assert.equal(requests[0].options.headers.get("Authorization"), "Bearer synthetic-storage-token");
+  assert.equal(requests[0].options.redirect, "error");
+  assert.equal(requests[0].options.cache, "no-store");
+  assert.equal(requests[1].options.body, '{"title":"VDK note"}');
+  assert.throws(() => storage.collection(".."), TypeError);
+});
+
+test("host binds the project to every operation and retries human session refresh once", async () => {
+  let token = "old";
+  const requests = [];
+  const host = createHostClient({
+    baseUrl: "https://void.example/api/v1",
+    getToken: () => token,
+    refreshSession: async () => {
+      token = "renewed";
+      return true;
+    },
+    fetcher: async (url, options) => {
+      requests.push([url, options.headers.get("Authorization")]);
+      return requests.length === 1 ? Response.json({ detail: "Expired" }, { status: 401 })
+        : Response.json({ success: true, data: { items: [], next_cursor: null } });
+    },
+  });
+  await host.board("workspace", "installation", "canvas", "project").list();
+  const expected = "https://void.example/api/v1/extension-host/workspaces/workspace/modules/installation/canvas/notes?project_id=project";
+  assert.deepEqual(requests, [[expected, "Bearer old"], [expected, "Bearer renewed"]]);
+  assert.throws(() => createVoidTransport({ baseUrl: "http://void.example", getToken: () => token }), TypeError);
+  const send = createVoidTransport({ baseUrl: "https://void.example", getToken: () => token });
+  await assert.rejects(send("//example.org/path"), TypeError);
+});
+
+test("Canvas packages are reproducible and include only the declared members", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "void-vdk-test-"));
+  try {
+    const cli = fileURLToPath(new URL("./bin/void-vdk.mjs", import.meta.url));
+    const app = fileURLToPath(new URL("../../examples/orbit-canvas", import.meta.url));
+    const one = join(temp, "one.voidapp");
+    const two = join(temp, "two.voidapp");
+    for (const target of [one, two]) execFileSync(process.execPath, [cli, "pack", app, target]);
+    const bytes = await readFile(one);
+    assert.deepEqual(bytes, await readFile(two));
+    const members = unzipSync(bytes);
+    assert.deepEqual(Object.keys(members).sort(), ["manifest.json", "schemas/note.json", "ui/canvas.json"]);
+    assert.equal(JSON.parse(Buffer.from(members["manifest.json"])).id, "orbit.canvas");
+  } finally {
+    await rm(temp, { force: true, recursive: true });
+  }
+});
+
+test("module discovery advances through filtered installation pages", async () => {
+  const requests = [];
+  const client = createHostClient({
+    baseUrl: "https://void.example/api/v1",
+    getToken: () => "synthetic-human-token",
+    fetcher: async (url) => {
+      requests.push(url);
+      const data = requests.length === 1
+        ? { items: [], next_cursor: "installation-cursor" }
+        : { items: [{ module_id: "project-canvas" }], next_cursor: null };
+      return Response.json({ success: true, data });
+    },
+  });
+  assert.deepEqual(await client.modules("workspace", "project"), [{ module_id: "project-canvas" }]);
+  assert.equal(new URL(requests[1]).searchParams.get("before"), "installation-cursor");
+});

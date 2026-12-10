@@ -15,3 +15,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0009](0009-private-app-registry-consent.md) | Publisher Ownership and Private Workspace Consent | `Accepted` | 2026-12-11 | Owner-bound publication, append-only release metadata, workspace offers and explicit scoped consent. |
 | [ADR-0010](0010-verified-artifacts-installation-lifecycle.md) | Verified Packages and Installation Lifecycle | `Accepted` | 2026-12-11 | Bounded immutable packages, revisioned consent, revocation and storage-compatible rollback. |
 | [ADR-0011](0011-installation-scoped-storage.md) | Installation-Scoped Credentials and Logical Storage | `Accepted` | 2026-12-11 | Expiring storage-only tokens, pinned schemas, transactional quotas and composite ownership. |
+| [ADR-0012](0012-declarative-host-and-vdk.md) | Declarative Host and VDK | `Accepted` | 2026-12-11 | Core-rendered board descriptors, scoped host partitions and a private VDK. |

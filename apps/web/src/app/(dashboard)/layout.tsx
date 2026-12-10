@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
+  LayoutPanelTop,
   Trophy,
   CheckSquare,
   Calendar,
@@ -696,6 +697,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <FolderKanban className="w-4 h-4 text-text-muted" />
                     <span>Projects</span>
                   </Link>
+                  {process.env.NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED === "true" && !user?.is_private_member &&
+                    (activeWorkspace?.owner_id === user?.id ||
+                      ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role ?? "")) && (
+                      <Link href="/dashboard/apps" className={navItemClass("/dashboard/apps")}>
+                        <LayoutPanelTop aria-hidden className="w-4 h-4 text-text-muted" />
+                        <span>Apps</span>
+                      </Link>
+                    )}
                   <Link href="/dashboard/competitions" className={navItemClass("/dashboard/competitions")}>
                     <Trophy className="w-4 h-4 text-text-muted" />
                     <span>Hackathons & Events</span>

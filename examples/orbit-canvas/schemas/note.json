@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 100},
+    "body": {"type": "string", "maxLength": 1000},
+    "lane": {"type": "string", "enum": ["ideas", "in-progress", "decisions"]}
+  },
+  "required": ["title", "body", "lane"],
+  "additionalProperties": false
+}

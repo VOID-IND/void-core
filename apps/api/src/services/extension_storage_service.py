@@ -35,6 +35,7 @@ class StorageContext:
     installation_id: UUID
     artifact_id: UUID
     collections: dict[str, Collection]
+    context_key: str = ""
 
 
 def _invalid_credential() -> HTTPException:
@@ -198,6 +199,7 @@ class ExtensionStorageService:
         return select(ExtensionRecord).where(
             ExtensionRecord.workspace_id == context.workspace_id,
             ExtensionRecord.installation_id == context.installation_id,
+            ExtensionRecord.context_key == context.context_key,
         )
 
     async def get(self, context: StorageContext, name: str, record_id: UUID) -> ExtensionRecord:
@@ -257,7 +259,7 @@ class ExtensionStorageService:
                 await self.db.flush()
             record = ExtensionRecord(
                 workspace_id=context.workspace_id, installation_id=context.installation_id,
-                collection_id=collection.id, schema_version=declaration.schemaVersion,
+                collection_id=collection.id, context_key=context.context_key, schema_version=declaration.schemaVersion,
                 data=data, size_bytes=size, updated_at=now,
             )
             self.db.add(record)
@@ -273,7 +275,11 @@ class ExtensionStorageService:
         await self.db.delete(record)
         await self.db.flush()
         populated = await self.db.scalar(select(
-            self._record_query(context).where(ExtensionRecord.collection_id == record.collection_id).exists()
+            select(ExtensionRecord.id).where(
+                ExtensionRecord.workspace_id == context.workspace_id,
+                ExtensionRecord.installation_id == context.installation_id,
+                ExtensionRecord.collection_id == record.collection_id,
+            ).exists()
         ))
         if not populated:
             await self.db.execute(delete(ExtensionCollection).where(

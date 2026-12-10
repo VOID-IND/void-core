@@ -1,0 +1,43 @@
+# VOID Development Kit
+
+The private `@void-platform/vdk` preview exposes a JavaScript client with TypeScript declarations and the `void-vdk` CLI. It targets Node 20+ and modern browsers.
+
+## Package an app
+
+Create `void.manifest.json` and the UI and schema files it references. The CLI reads exactly those files, uses a fixed ZIP timestamp, and writes a new `.voidapp` file.
+
+```sh
+node packages/vdk/bin/void-vdk.mjs pack examples/orbit-canvas /tmp/orbit-canvas.voidapp
+```
+
+The private API is authoritative for manifest, artifact and schema validation.
+
+## Install in a local test workspace
+
+Enable the private preview on a migrated loopback API. Use a local human access token for a verified workspace manager. Inspect the example manifest's scopes before approving with the command.
+
+```sh
+node packages/vdk/bin/void-vdk.mjs install-local examples/orbit-canvas \
+  http://127.0.0.1:8000/api/v1 WORKSPACE_ID --approve-manifest-scopes
+```
+
+The command uses `VOID_ACCESS_TOKEN` and prints the installation record. It creates or reuses the caller's publisher, publishes the manifest, uploads the package, offers the release, and records consent for the exact release and scopes.
+
+## Use extension storage
+
+Pass a short-lived storage credential issued by a workspace manager. Keep it in process or client memory and obtain a new credential through the registry when it expires.
+
+```ts
+import { createStorageClient } from "@void-platform/vdk";
+
+const store = createStorageClient({ baseUrl, getToken: () => storageToken });
+const notes = store.collection<{ title: string; body: string; lane: string }>("notes");
+
+const saved = await notes.create({ title: "Draft decision", body: "", lane: "ideas" });
+const page = await notes.list({ limit: 25 });
+await notes.replace(saved.id, { ...saved.data, lane: "decisions" });
+```
+
+`createHostClient` uses a human access token to list a workspace or project's declarative modules and read or change note records on an authorized board. Hosted board records and direct SDK records have separate storage partitions.
+
+Run `pnpm --filter @void-platform/vdk test` for client and Canvas packaging checks. [fflate ZIP API](https://github.com/101arrowz/fflate/blob/master/docs/functions/zipSync.md)

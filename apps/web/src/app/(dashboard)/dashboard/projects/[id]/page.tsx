@@ -33,6 +33,7 @@ import { ProjectBriefView } from "@/components/brief/brief-views";
 import { JsonPopulateModal, ProjectJsonPayload } from "@/components/import/json-populate-modal";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
+import { HostedModuleArea } from "@/components/extensions/hosted-module-area";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -1133,6 +1134,11 @@ export default function ProjectDetailPage() {
           </div>
         )}
       </div>
+
+      {process.env.NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED === "true" && activeWorkspace && (
+        <HostedModuleArea key={`${activeWorkspace.id}:${project.id}`}
+          workspaceId={activeWorkspace.id} projectId={project.id} />
+      )}
 
       {/* Add Task Inline Form (only in Edit mode) */}
       {viewMode === "edit" && canEdit && (

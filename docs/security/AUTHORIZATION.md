@@ -91,6 +91,8 @@ permission_inheritance_sources:
 
 ## 4. Query-Level Isolation & Leak Prevention
 
+Declarative host routes validate the signed user session, workspace or project capability, installation scope and exact unrevoked artifact. Each request derives its board partition from the authorized workspace or project. A direct installation credential accesses the direct SDK partition only.
+
 Extension storage authorization derives workspace and installation from a short-lived opaque credential, then checks the current installation revision, consented scope, token scope, expiry and artifact status. API callers cannot set a tenant identity in the record payload. Workspace managers issue and revoke credentials through the existing workspace settings capability. [Storage contract](../architecture/EXTENSION_ARCHITECTURE.md#installation-scoped-extension-storage)
 
 The private registry applies workspace management capabilities to installation transitions and publisher ownership to artifact admission and revocation. Activation requires a verified artifact scoped through the workspace offer. Any added scope on update or rollback requires fresh consent bound to the exact manifest and artifact digests. The returned effective scope set is empty when the installation is pending or revoked or its artifact is revoked. [Lifecycle contract](../architecture/EXTENSION_ARCHITECTURE.md#package-verification-and-installation-lifecycle)

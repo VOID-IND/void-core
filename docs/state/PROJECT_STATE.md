@@ -12,6 +12,8 @@
 
 - Added `0015_extension_storage` for installation-owned collections, schema validation and transactional quotas. Short-lived scoped tokens are invalidated by expiry, direct revocation, lifecycle revision changes or publisher artifact revocation. [Storage contract](../architecture/EXTENSION_ARCHITECTURE.md#installation-scoped-extension-storage)
 
+- Added a private VDK, declarative note-board host and ORBIT Canvas reference package. Revision `0016_host_storage` partitions workspace, project and direct SDK records while preserving the installation quota.
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10
