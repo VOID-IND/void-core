@@ -1,5 +1,7 @@
 # SYSTEM ARCHITECTURE — VOID
 
+This topology includes planned Core components. For source-confirmed architecture and the separate extension target, see the [platform audit](../state/PLATFORM_AUDIT.md) and [platform roadmap](../state/PLATFORM_ROADMAP.md).
+
 ## 1. High-Level Architecture Topology
 
 ```mermaid

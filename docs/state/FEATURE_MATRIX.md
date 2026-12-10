@@ -27,7 +27,7 @@
 | **TSK-002** | Multi-View Task Synchronization | `docs/features/TASKS.md` | `Planned` | `tasks` | `/v1/tasks` | Phase 1/6 |
 | **COMP-001** | Hackathon Lifecycles & Rounds | `docs/features/HACKATHONS.md` | `Implemented` | `competitions`, `rounds` | `/v1/competitions` | Phase 2 |
 | **COMP-002** | Frozen Submission Snapshots | `docs/features/HACKATHONS.md` | `Implemented` | `competition_submissions` | `/v1/competitions/{id}/submissions`| Phase 2 |
-| **AI-001** | Multi-Tier Scraper & SSRF Guard | `docs/features/AI_INGESTION.md` | `Implemented` | `source_records` | `/v1/competitions/ingest-url`| Phase 4 |
+| **AI-001** | Multi-Tier Scraper & SSRF Guard | `docs/features/AI_INGESTION.md` | `In Progress` | `source_records` | `/v1/competitions/ingest-url`| Phase 4 |
 | **AI-002** | Staged Proposal Diff Preview | `docs/features/AI_INGESTION.md` | `Implemented` | `extracted_facts` | `/v1/competitions/proposals` | Phase 4 |
 | **BRANCH-001**| Materialized Revisions & Snapshots | `docs/features/BRANCHING.md` | `Planned` | `branches`, `revisions` | `/v1/projects/{id}/branches` | Phase 5 |
 | **BRANCH-002**| Three-Way Merging & Advisory Locks | `docs/features/BRANCHING.md` | `Planned` | `merge_requests` | `/v1/projects/{id}/merge` | Phase 5 |
@@ -35,4 +35,6 @@
 | **REM-001** | PostgreSQL-Backed Job Queue | `docs/features/REMINDERS.md` | `Implemented` | `scheduled_jobs`, `reminders`| Worker Daemon | Phase 3 |
 | **DESIGN-001**| Monochromatic Linear-Style UI | `docs/design/DESIGN_SYSTEM.md` | `Verified` | Tailwind Tokens, Radix UI | Client UI & Homepage | All Phases |
 | **DOC-001** | Centralized Markdown, Tiptap, KaTeX, Mermaid & Sanitization | `docs/features/MARKDOWN_AND_RESEARCH.md` | `Verified` | `researches` (JSONB `pages`) | `/v1/researches`, `/api/v1/mcp` | Phase 1+ |
-| **SEC-001** | STRIDE Threat Hardening & RLS | `docs/security/THREAT_MODEL.md` | `Implemented` | All Tables | Backend Security Engine | All Phases |
+| **SEC-001** | STRIDE Threat Hardening & RLS | `docs/security/THREAT_MODEL.md` | `In Progress` | All Tables | Backend Security Engine | All Phases |
+| **EXT-001** | Declarative application manifest v1 and local validation | `docs/architecture/EXTENSION_ARCHITECTURE.md` | `Implemented` | — | Local CLI and server-side validator | Platform Phase 2 |
+| **EXT-002** | Private registry, installation and consent | `docs/state/PLATFORM_ROADMAP.md` | `Planned` | Registry and installation tables | Scoped platform API | Platform Phase 3 |

@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Collection": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "schemaPath": {
+          "maxLength": 180,
+          "pattern": "^schemas/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.json$",
+          "title": "Schemapath",
+          "type": "string"
+        },
+        "schemaVersion": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "schemaPath",
+        "schemaVersion"
+      ],
+      "title": "Collection",
+      "type": "object"
+    },
+    "Contribution": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "workspace.page",
+            "project.tab"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Title",
+          "type": "string"
+        },
+        "entry": {
+          "maxLength": 180,
+          "pattern": "^ui/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.json$",
+          "title": "Entry",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "title",
+        "entry"
+      ],
+      "title": "Contribution",
+      "type": "object"
+    },
+    "Permissions": {
+      "additionalProperties": false,
+      "properties": {
+        "scopes": {
+          "items": {
+            "enum": [
+              "workspaces:read",
+              "projects:read",
+              "storage:read",
+              "storage:write"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Scopes",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "scopes"
+      ],
+      "title": "Permissions",
+      "type": "object"
+    },
+    "PlatformCompatibility": {
+      "additionalProperties": false,
+      "properties": {
+        "minimum": {
+          "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$",
+          "title": "Minimum",
+          "type": "string"
+        },
+        "maximumExclusive": {
+          "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$",
+          "title": "Maximumexclusive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "minimum",
+        "maximumExclusive"
+      ],
+      "title": "PlatformCompatibility",
+      "type": "object"
+    },
+    "Runtime": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "declarative",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Runtime",
+      "type": "object"
+    },
+    "Storage": {
+      "additionalProperties": false,
+      "properties": {
+        "collections": {
+          "items": {
+            "$ref": "#/$defs/Collection"
+          },
+          "maxItems": 16,
+          "title": "Collections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "collections"
+      ],
+      "title": "Storage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "manifestVersion": {
+      "const": 1,
+      "title": "Manifestversion",
+      "type": "integer"
+    },
+    "id": {
+      "maxLength": 81,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "publisher": {
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "title": "Publisher",
+      "type": "string"
+    },
+    "namespace": {
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "title": "Namespace",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "maxLength": 400,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Description",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$",
+      "title": "Version",
+      "type": "string"
+    },
+    "platformApi": {
+      "$ref": "#/$defs/PlatformCompatibility"
+    },
+    "modules": {
+      "items": {
+        "$ref": "#/$defs/Contribution"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "title": "Modules",
+      "type": "array"
+    },
+    "permissions": {
+      "$ref": "#/$defs/Permissions"
+    },
+    "runtime": {
+      "$ref": "#/$defs/Runtime"
+    },
+    "storage": {
+      "$ref": "#/$defs/Storage"
+    }
+  },
+  "required": [
+    "manifestVersion",
+    "id",
+    "publisher",
+    "namespace",
+    "name",
+    "description",
+    "version",
+    "platformApi",
+    "modules",
+    "permissions",
+    "runtime",
+    "storage"
+  ],
+  "title": "ExtensionManifest",
+  "type": "object"
+}

@@ -1,5 +1,7 @@
 # IMPLEMENTATION ROADMAP — VOID
 
+The [platform evolution roadmap](PLATFORM_ROADMAP.md) covers extension contracts, developer tooling and the marketplace. The phases below track Core features.
+
 ## 1. Phased Execution Overview
 
 To manage complexity and validate foundational architectures early, VOID executes in eight targeted phases:

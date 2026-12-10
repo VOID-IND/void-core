@@ -1,5 +1,7 @@
 # SECURITY & THREAT MODEL SPECIFICATION — VOID
 
+See the [platform audit](../state/PLATFORM_AUDIT.md#security-findings-and-extension-release-gates) for source findings and extension-specific release gates.
+
 ## 1. Threat Modeling Matrix (STRIDE Analysis)
 
 | Threat Category | Potential Attack Vector | VOID Mitigation Strategy |

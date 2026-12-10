@@ -39,7 +39,21 @@
 
 ---
 
-## 3. Automated Test Execution Commands
-- **Backend Unit & Integration Tests**: `pytest apps/api/tests/ -v --cov=src`
-- **Frontend Unit Tests**: `npm run test --workspace=apps/web`
-- **End-to-End Suite**: `npx playwright test --project=chromium`
+## 3. Checked-in platform baseline
+
+Use a disposable PostgreSQL 16 database. Set both `DATABASE_URL` (asyncpg) and `DATABASE_URL_SYNC` (PostgreSQL) explicitly to that instance before running Alembic or the full suite. The existing research round-trip test writes and cleans up synthetic records. Keep provider settings empty for this baseline.
+
+```sh
+(cd apps/api && .venv/bin/alembic upgrade head)
+apps/api/.venv/bin/python -m pytest apps/api/tests -q
+node apps/web/scripts/test-markdown-pipeline.mjs
+pnpm --filter @void/web exec tsc --noEmit --incremental false
+pnpm --filter @void/web build
+```
+
+The manifest suite needs no database. It checks the generated schema, compatibility, namespace and scope validation, contribution types, paths, supported JSON input and rejection of unsupported declarations.
+
+```sh
+apps/api/.venv/bin/python -m pytest apps/api/tests/test_extension_manifest.py -q
+pnpm --filter @void/web exec tsc --noEmit --strict ../../packages/app-specification/index.d.ts
+```

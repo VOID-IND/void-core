@@ -1,0 +1,176 @@
+"""Validation contract for declarative VOID extension manifests."""
+
+import json
+import re
+from typing import Annotated, Literal, NoReturn, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+MAX_MANIFEST_BYTES = 64 * 1024
+IDENTIFIER = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+VERSION_PART = r"(?:0|[1-9][0-9]{0,8})"
+VERSION_PATTERN = rf"^{VERSION_PART}\.{VERSION_PART}\.{VERSION_PART}$"
+ARTIFACT_PART = r"[a-z0-9]+(?:[-_][a-z0-9]+)*"
+RESERVED_NAMESPACES = frozenset({"void", "void-core", "system", "internal"})
+
+Slug = Annotated[str, StringConstraints(pattern=rf"^{IDENTIFIER}$", max_length=40)]
+AppId = Annotated[str, StringConstraints(pattern=rf"^{IDENTIFIER}\.{IDENTIFIER}$", max_length=81)]
+ReleaseVersion = Annotated[str, StringConstraints(pattern=VERSION_PATTERN)]
+UiPath = Annotated[
+    str, StringConstraints(pattern=rf"^ui/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.json$", max_length=180)
+]
+SchemaPath = Annotated[
+    str, StringConstraints(pattern=rf"^schemas/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.json$", max_length=180)
+]
+Title = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"\S")]
+Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write"]
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _unique(values: list[str], label: str) -> None:
+    if len(values) != len(set(values)):
+        raise ValueError(f"{label} must be unique")
+
+
+class ManifestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class PlatformCompatibility(ManifestModel):
+    minimum: ReleaseVersion
+    maximumExclusive: ReleaseVersion
+
+    @model_validator(mode="after")
+    def check_bounds(self) -> Self:
+        if _version_tuple(self.minimum) >= _version_tuple(self.maximumExclusive):
+            raise ValueError("minimum must be lower than maximumExclusive")
+        return self
+
+
+class Contribution(ManifestModel):
+    id: Slug
+    type: Literal["workspace.page", "project.tab"]
+    title: Title
+    entry: UiPath
+
+
+class Permissions(ManifestModel):
+    scopes: Annotated[list[Scope], Field(max_length=4, json_schema_extra={"uniqueItems": True})]
+
+    @field_validator("scopes")
+    @classmethod
+    def check_unique_scopes(cls, scopes: list[Scope]) -> list[Scope]:
+        _unique(scopes, "permission scopes")
+        return scopes
+
+
+class Collection(ManifestModel):
+    name: Slug
+    schemaPath: SchemaPath
+    schemaVersion: Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+
+class Storage(ManifestModel):
+    collections: Annotated[list[Collection], Field(max_length=16)]
+
+    @field_validator("collections")
+    @classmethod
+    def check_unique_names(cls, collections: list[Collection]) -> list[Collection]:
+        _unique([collection.name for collection in collections], "collection names")
+        return collections
+
+
+class Runtime(ManifestModel):
+    type: Literal["declarative"]
+
+
+class ExtensionManifest(ManifestModel):
+    manifestVersion: Literal[1]
+    id: AppId
+    publisher: Slug
+    namespace: Slug
+    name: Title
+    description: Annotated[str, StringConstraints(min_length=1, max_length=400, pattern=r"\S")]
+    version: ReleaseVersion
+    platformApi: PlatformCompatibility
+    modules: Annotated[list[Contribution], Field(min_length=1, max_length=16)]
+    permissions: Permissions
+    runtime: Runtime
+    storage: Storage
+
+    @field_validator("manifestVersion", mode="before")
+    @classmethod
+    def check_version_type(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("manifestVersion must be an integer")
+        return value
+
+    @field_validator("namespace")
+    @classmethod
+    def check_namespace(cls, namespace: str) -> str:
+        if namespace in RESERVED_NAMESPACES:
+            raise ValueError("namespace is reserved for the platform")
+        return namespace
+
+    @model_validator(mode="after")
+    def check_declarations(self) -> Self:
+        if self.id.partition(".")[0] != self.namespace:
+            raise ValueError("application ID must begin with its declared namespace")
+        if len(self.id.partition(".")[2]) > 40:
+            raise ValueError("application name in the ID must be at most 40 characters")
+        _unique([module.id for module in self.modules], "module IDs")
+        scopes = self.permissions.scopes
+        if any(module.type == "project.tab" for module in self.modules) and "projects:read" not in scopes:
+            raise ValueError("project.tab requires projects:read")
+        storage_scopes = any(scope in scopes for scope in ("storage:read", "storage:write"))
+        if storage_scopes != bool(self.storage.collections):
+            raise ValueError("storage scopes and collection declarations must be used together")
+        return self
+
+
+def validate_extension_manifest(document: object, *, platform_api_version: str) -> ExtensionManifest:
+    """Validate a parsed manifest against an explicit host API version."""
+    if not re.fullmatch(VERSION_PATTERN, platform_api_version):
+        raise ValueError("host API version must be a numeric major.minor.patch release")
+    manifest = ExtensionManifest.model_validate(document)
+    host = _version_tuple(platform_api_version)
+    compatibility = manifest.platformApi
+    if not _version_tuple(compatibility.minimum) <= host < _version_tuple(compatibility.maximumExclusive):
+        raise ValueError("manifest does not support the supplied host API version")
+    return manifest
+
+
+def _reject_duplicate_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("manifest JSON contains duplicate fields")
+    return fields
+
+
+def _reject_non_json_number(_value: str) -> NoReturn:
+    raise ValueError("manifest JSON contains a non-JSON numeric value")
+
+
+def parse_extension_manifest(raw: bytes, *, platform_api_version: str) -> ExtensionManifest:
+    """Decode bounded UTF-8 JSON before applying semantic validation."""
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError("manifest exceeds 64 KiB")
+    try:
+        document = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_fields,
+            parse_constant=_reject_non_json_number,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("manifest must be a valid UTF-8 JSON document") from exc
+    return validate_extension_manifest(document, platform_api_version=platform_api_version)
+
+
+def extension_manifest_json_schema() -> dict[str, object]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        **ExtensionManifest.model_json_schema(),
+    }

@@ -1,6 +1,14 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
-## Current Handoff State
+## Platform evolution handoff · 2026-12-11
+
+- Branch `codex/platform-foundation`. Phase 0 audit and the first declarative manifest contract increment are complete. Remote protections, hosted deployment wiring and production database state remain unverified.
+- New contract files are in `packages/app-specification/`, `apps/api/src/schemas/extension_manifest.py`, and `apps/api/src/extension_manifest_cli.py`. The CLI validates a manifest against an explicit host API version. It also emits the committed JSON Schema. No routes, migrations or runtime execution were added.
+- See [audit](PLATFORM_AUDIT.md), [roadmap](PLATFORM_ROADMAP.md), [contract](../architecture/EXTENSION_ARCHITECTURE.md), and [ADR 0008](../decisions/0008-declarative-extension-contract-first.md). Root, security, architecture, deployment and state indexes link to the relevant context.
+- Disposable PostgreSQL 16 baseline upgraded to `0011_ai_gate` with 30 existing tests passing. Post-change API suite passed 67 tests. Web Markdown check, TypeScript, production-mode build and the declarations type check passed. `alembic check` failed on existing drift.
+- Next, reconcile missing Core migrations in a dedicated change and test workspace/resource isolation with two tenants. Then add publisher ownership, immutable releases, workspace installation consent, and an idempotent audited lifecycle on disposable PostgreSQL. Verify organization and Vercel controls before any hosted rollout.
+
+## Previous Core Handoff State
 - **Session Timestamp**: 2026-12-10
 - **Active Phase**: Active Production Workspace OS + MCP + Chat/Push + Centralized Markdown/Tiptap Pipeline
 - **Target Database**: Supabase PostgreSQL 16 (Configured via `DATABASE_URL` in `apps/api/.env`).

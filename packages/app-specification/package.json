@@ -1,0 +1,12 @@
+{
+  "name": "@void-platform/app-specification",
+  "version": "0.1.0",
+  "private": true,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    },
+    "./manifest-v1.schema.json": "./manifest-v1.schema.json"
+  }
+}

@@ -7,7 +7,7 @@
 While tailored to eliminate cognitive fragmentation for a solo engineer/founder, the underlying architecture is strictly multi-tenant, multi-workspace, and team-ready, supporting fine-grained selective collaboration without exposing unrelated private domains.
 
 ### Core Architecture
-- **Frontend**: Next.js 15 (React 19, App Router, TypeScript strict, Tailwind CSS v4, Radix UI, TanStack Query/Table, Tiptap v2).
+- **Frontend**: Next.js 15 (React 19, App Router, TypeScript strict, Tailwind CSS, Radix UI, TanStack Query/Table, Tiptap). The checked-in web package currently uses Tailwind CSS v3 and Tiptap v3.
 - **Backend**: FastAPI (Python 3.12+, Asyncpg, SQLAlchemy 2.0 Async, Pydantic v2, Alembic).
 - **Storage**: PostgreSQL 16+ (Relational, JSONB, GIN, Full-Text, Transactional Job Queue) + S3-Compatible Object Store (R2/MinIO).
 - **Identity**: Unified `users` table supporting Standard Users (OAuth/Email) and Workspace-Scoped Private Identities.
@@ -28,7 +28,7 @@ The visual design is inspired by **Linear's craftsmanship and precision** (`http
 
 ## 3. Canonical Documentation Map
 
-Always read relevant canonical context before implementing any feature:
+Always read relevant canonical context before implementing any feature. For developer applications, VDK, or marketplace work, start with the [platform roadmap](docs/state/PLATFORM_ROADMAP.md), [implementation audit](docs/state/PLATFORM_AUDIT.md), and [extension contract](docs/architecture/EXTENSION_ARCHITECTURE.md).
 
 | Domain | Canonical Path | Description |
 | :--- | :--- | :--- |
@@ -46,7 +46,7 @@ Always read relevant canonical context before implementing any feature:
 | **Branch & Merge** | [`docs/features/BRANCHING.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/features/BRANCHING.md) | Git-inspired 3-way merge, snapshots, locking |
 | **AI Ingestion** | [`docs/features/AI_INGESTION.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/features/AI_INGESTION.md) | Multi-tier fetcher, provenance, proposals |
 | **Reminders** | [`docs/features/REMINDERS.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/features/REMINDERS.md) | Postgres transactional job queue, push/email |
-| **Decisions (ADRs)** | [`docs/decisions/`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/) | Architecture Decision Records (0001–0006) |
+| **Decisions (ADRs)** | [`docs/decisions/`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/) | Architecture Decision Records |
 | **Project State** | [`docs/state/PROJECT_STATE.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/PROJECT_STATE.md) | Current implementation state & active phase |
 | **Feature Matrix** | [`docs/state/FEATURE_MATRIX.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/FEATURE_MATRIX.md) | Traceability of all requirement codes |
 | **Session Handoff** | [`docs/state/SESSION_HANDOFF.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/SESSION_HANDOFF.md) | Handoff notes between agent sessions |

@@ -1,8 +1,10 @@
 # Deploying VOID (Frontend + Backend) on Vercel
 
-Deploy **VOID** as two separate Vercel projects connected to the same Git repository (`https://github.com/Rijurajx/void`):
+Deploy **VOID** as two separate Vercel projects connected to the same Git repository (`https://github.com/VOID-IND/void-core`):
 
 ---
+
+Confirm both Vercel projects are connected to the organization repository and that the Vercel team supports deployment from private GitHub organization repositories. See the [platform audit](state/PLATFORM_AUDIT.md#cost-and-deployment-constraints) and [Vercel Git integration](https://vercel.com/docs/git).
 
 ## 1. Deploy the Backend (`apps/api`)
 
@@ -21,7 +23,7 @@ Deploy **VOID** as two separate Vercel projects connected to the same Git reposi
    - `GOOGLE_REDIRECT_URI`: `https://<your-api-project>.vercel.app/api/v1/auth/google/callback`
    - `FRONTEND_ORIGIN`: `https://<your-web-project>.vercel.app` (update once frontend is deployed)
    - `RESEND_API_KEY` / `SMTP_*` (if using email invites/verification in production)
-5. Deploy and verify `https://<your-api-project>.vercel.app/health` returns `{"status": "ok"}`.
+5. Deploy and verify `https://<your-api-project>.vercel.app/health` returns a response with `"status": "healthy"`.
 
 ---
 

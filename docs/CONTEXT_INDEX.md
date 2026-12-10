@@ -4,6 +4,8 @@ This document serves as the **master knowledge map** for the entire VOID operati
 
 ---
 
+Platform evolution context lives in the [repository audit and threat model](state/PLATFORM_AUDIT.md), [ecosystem roadmap and developer strategy](state/PLATFORM_ROADMAP.md), and [extension architecture and manifest contract](architecture/EXTENSION_ARCHITECTURE.md). Use the audit to distinguish deployed code paths from proposed architecture.
+
 ## 1. Context Directory Structure
 
 ```
@@ -75,4 +77,5 @@ When performing a specific engineering task, read the following mandatory canoni
 | **Edit Markdown / Research Docs** | `docs/features/MARKDOWN_AND_RESEARCH.md`<br>`docs/design/DESIGN_SYSTEM.md` | `project-feature-development`<br>`project-design-system` |
 | **Schedule Jobs / Reminders** | `docs/features/REMINDERS.md`<br>`docs/architecture/DATABASE_SCHEMA.md` | `project-architecture` |
 | **Session Start / Handoff** | `AGENTS.md`<br>`docs/state/PROJECT_STATE.md`<br>`docs/state/SESSION_HANDOFF.md` | `project-context-management` |
+| **Extend the Application Platform** | `docs/state/PLATFORM_AUDIT.md`<br>`docs/state/PLATFORM_ROADMAP.md`<br>`docs/architecture/EXTENSION_ARCHITECTURE.md` | `project-architecture`<br>`project-feature-development`<br>`project-security-review` |
 | **Prepare Milestone Release** | `docs/state/FEATURE_MATRIX.md`<br>`docs/engineering/TESTING_STRATEGY.md` | `project-release-validation` |

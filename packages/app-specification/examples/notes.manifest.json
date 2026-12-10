@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 1,
+  "id": "examples.notes",
+  "publisher": "examples-team",
+  "namespace": "examples",
+  "name": "Notes",
+  "description": "A declarative notes application manifest example.",
+  "version": "0.1.0",
+  "platformApi": {
+    "minimum": "1.0.0",
+    "maximumExclusive": "2.0.0"
+  },
+  "modules": [
+    {
+      "id": "notes-home",
+      "type": "workspace.page",
+      "title": "Notes",
+      "entry": "ui/home.json"
+    },
+    {
+      "id": "project-notes",
+      "type": "project.tab",
+      "title": "Notes",
+      "entry": "ui/project.json"
+    }
+  ],
+  "permissions": {
+    "scopes": ["workspaces:read", "projects:read", "storage:read", "storage:write"]
+  },
+  "runtime": {
+    "type": "declarative"
+  },
+  "storage": {
+    "collections": [
+      {
+        "name": "notes",
+        "schemaPath": "schemas/note.json",
+        "schemaVersion": 1
+      }
+    ]
+  }
+}
