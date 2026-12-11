@@ -26,6 +26,8 @@ Revision `0020_github_build_provenance` adds `build_tree_sha` and `build_runner`
 
 Revision `0021_local_build_queue` adds `publisher_builds`, with a unique repository link, workspace and commit key. Its optional submission foreign key points to the result of successful builds. A unique, cascading `scheduled_jobs.publisher_build_id` joins each build to one queue entry that stores the status, attempts, lease and last error. Existing reminder jobs keep this field null. Downgrade requires an empty queue history.
 
+Revision `0022_build_logs` adds `publisher_build_logs`, keyed by build, attempt and log position. The build foreign key cascades deletion and the position constraint limits each attempt to five entries. The queue can record a terminal `cancelled` state. Downgrade requires empty log and cancellation history.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

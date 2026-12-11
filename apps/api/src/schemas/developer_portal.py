@@ -37,13 +37,23 @@ class RetryBuildRequest(RegistryRequest):
     expected_attempt: Annotated[int, Field(strict=True, ge=1)]
 
 
+class CancelBuildRequest(RegistryRequest):
+    attempt: Annotated[int, Field(strict=True, ge=1)]
+
+
 class BuildResponse(RegistryResponse):
     id: UUID
     link_id: UUID
     repository: str
     commit_sha: CommitSha
-    status: Literal["queued", "running", "completed", "failed"]
+    status: Literal["queued", "running", "completed", "failed", "cancelled"]
     attempts: int
     error: str | None
     submission_id: UUID | None
+    created_at: datetime
+
+
+class BuildLogResponse(RegistryResponse):
+    position: int
+    message: str
     created_at: datetime

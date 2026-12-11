@@ -1,3 +1,4 @@
+import asyncio
 from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
@@ -78,6 +79,20 @@ class PortalFixture:
             f"{path or self.builds}/{build['id']}/retry",
             headers=session_headers(actor or self.registry.publisher),
             json={"expected_attempt": expected_attempt},
+        )
+
+    async def cancel(self, build, *, attempt=1, actor=None, path=None):
+        return await self.registry.client.post(
+            f"{path or self.builds}/{build['id']}/cancel",
+            headers=session_headers(actor or self.registry.publisher),
+            json={"attempt": attempt},
+        )
+
+    async def logs(self, build, *, attempt=1, actor=None, path=None):
+        return await self.registry.client.get(
+            f"{path or self.builds}/{build['id']}/logs",
+            headers=session_headers(actor or self.registry.publisher),
+            params={"attempt": attempt},
         )
 
 
@@ -252,6 +267,11 @@ async def test_local_build_pins_bytes_and_requires_independent_review(portal, mo
     assert completed["status"] == "completed" and completed["attempts"] == 1
     assert completed["submission_id"] == submission["id"]
     assert (await portal.retry(completed)).status_code == 409
+    assert (await portal.cancel(completed)).status_code == 409
+    logs = data(await portal.logs(completed))
+    assert [entry["position"] for entry in logs] == [0, 1, 2, 3, 4]
+    assert all(entry["created_at"] for entry in logs)
+    assert "Submitted the verified artifact" in logs[-1]["message"]
     async with db_sessions.begin() as session:
         assert await claim_build(session) is None
     reviewer = session_headers(reg.administrator)
@@ -316,6 +336,9 @@ async def test_failed_build_retries_without_creating_duplicate_submission(portal
     (submission,) = data(await reg.client.get(portal.history, headers=owner))
     assert finished["id"] == queued["id"] and finished["submission_id"] == submission["id"]
     assert finished["status"] == "completed" and finished["attempts"] == 5 and finished["error"] is None
+    assert "regular file" in data(await portal.logs(finished, attempt=1))[-1]["message"]
+    assert "pinned blob" in data(await portal.logs(finished, attempt=2))[-1]["message"]
+    assert "Submitted the verified artifact" in data(await portal.logs(finished, attempt=5))[-1]["message"]
 
 
 async def test_worker_reclaims_expired_lease_without_publishing_stale_result(portal, monkeypatch, db_sessions):
@@ -343,6 +366,7 @@ async def test_worker_reclaims_expired_lease_without_publishing_stale_result(por
     (submission,) = data(await portal.registry.client.get(portal.history, headers=owner))
     assert finished["status"] == "completed" and finished["attempts"] == 2
     assert finished["submission_id"] == submission["id"]
+    assert data(await portal.logs(finished))[-1]["message"] == "The worker lease expired."
 
 
 async def test_worker_rechecks_requester_before_fetching_source(portal, monkeypatch, db_sessions):
@@ -362,3 +386,75 @@ async def test_worker_rechecks_requester_before_fetching_source(portal, monkeypa
     (failed,) = data(await portal.list_builds())
     assert failed["id"] == queued["id"] and failed["status"] == "failed"
     assert "no longer has access" in failed["error"]
+
+
+async def test_cancel_queued_build_is_scoped_and_idempotent(portal, monkeypatch, db_sessions):
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    reg = portal.registry
+    link = data(await portal.link(), 201)
+    queued = data(await portal.build(link), 202)
+    other_workspace = portal.builds.replace(str(reg.workspace.id), str(reg.second_workspace.id))
+    assert (await portal.cancel(queued, actor=reg.administrator)).status_code == 404
+    assert (await portal.logs(queued, actor=reg.administrator)).status_code == 404
+    assert (await portal.cancel(queued, path=other_workspace)).status_code == 403
+    assert (await portal.logs(queued, path=other_workspace)).status_code == 403
+    assert (await portal.cancel(queued, attempt=2)).status_code == 409
+    cancelled = data(await portal.cancel(queued))
+    assert cancelled["status"] == "cancelled" and cancelled["attempts"] == 1
+    assert cancelled["submission_id"] is None
+    assert data(await portal.cancel(queued)) == cancelled
+    assert data(await portal.build(link), 202) == cancelled
+    (entry,) = data(await portal.logs(cancelled))
+    assert entry["message"] == "Cancelled by the publisher before the worker started."
+    async with db_sessions.begin() as session:
+        assert await claim_build(session) is None
+    assert data(await portal.retry(cancelled), 202)["status"] == "queued"
+    assert (await portal.cancel(queued)).status_code == 409
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(fixture_files())))
+    assert data(await portal.logs(cancelled)) == [entry]
+    assert "Submitted" in data(await portal.logs(cancelled, attempt=2))[-1]["message"]
+
+
+@pytest.mark.parametrize("stage", ["source", "package"])
+async def test_cancel_running_build_interrupts_work(portal, monkeypatch, db_sessions, stage):
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    monkeypatch.setattr("src.services.build_queue.CANCELLATION_POLL_SECONDS", 0.05)
+    link = data(await portal.link(), 201)
+    queued = data(await portal.build(link), 202)
+    entered = asyncio.Event()
+    interrupted = asyncio.Event()
+
+    async def pause(*_args):
+        entered.set()
+        try:
+            await asyncio.Future()
+        finally:
+            interrupted.set()
+
+    source = GitHubSourceVerifier(github_transport(fixture_files()))
+    if stage == "source":
+        monkeypatch.setattr(source, "build_source", pause)
+    else:
+        monkeypatch.setattr("src.services.build_queue.build_package", pause)
+
+    async with db_sessions.begin() as session:
+        claim = await claim_build(session)
+    assert claim is not None
+    worker = asyncio.create_task(run_claim(db_sessions, source, PLATFORM_API_VERSION, claim))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        cancelled = data(await portal.cancel(queued))
+        assert cancelled["status"] == "cancelled" and cancelled["attempts"] == 1
+        await asyncio.wait_for(worker, timeout=5)
+        assert interrupted.is_set()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+    owner = session_headers(portal.registry.publisher)
+    assert data(await portal.registry.client.get(portal.history, headers=owner)) == []
+    versions = f"/api/v1/app-registry/publishers/{portal.publisher_id}/versions"
+    assert data(await portal.registry.client.get(versions, headers=owner)) == []
+    logs = data(await portal.logs(cancelled))
+    assert [item["position"] for item in logs] == ([0, 1, 4] if stage == "source" else [0, 1, 2, 4])
+    assert logs[-1]["message"] == "Cancelled by the publisher."

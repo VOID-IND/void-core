@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Local build logs and cancellation · 2026-12-12
+
+- Revision `0022_build_logs` persists build stages and outcomes per attempt. Publishers can inspect previous attempts and cancel queued or running builds. Cancellation interrupts source retrieval or packaging and shares the publication lock, so a cancelled attempt cannot enter marketplace review. [Logs and cancellation ADR](../decisions/0019-local-build-logs-and-cancellation.md)
+
 ## Local GitHub build queue · 2026-12-12
 
 - Revision `0021_local_build_queue` moves linked GitHub release builds into a local background worker backed by `scheduled_jobs`. The publisher sees status, errors and attempts in **Developer portal → Builds**. Successful builds still enter independent marketplace review. Duplicate requests reuse the same build, and failed builds can be retried from their latest attempt. [Queue ADR](../decisions/0018-local-github-build-queue.md)

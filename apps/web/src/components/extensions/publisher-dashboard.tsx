@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceItem } from "@/components/providers/workspace-provider";
 import { extensionRequest, githubBuildsEnabled } from "./extension-client";
+import { BuildAttemptLogs } from "./publisher-build-logs";
 
 type Publisher = { id: string; name: string; slug: string; namespace: string };
 type RepoLink = { id: string; app_key: string; repository: string };
@@ -12,7 +13,7 @@ type Build = {
   id: string;
   repository: string;
   commit_sha: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
   attempts: number;
   error: string | null;
   submission_id: string | null;
@@ -35,7 +36,7 @@ const statusLabel: Record<Submission["status"], string> = {
   pending: "Pending review", approved: "Approved", rejected: "Rejected",
 };
 const buildStatus: Record<Build["status"], string> = {
-  queued: "Queued", running: "Building", completed: "Submitted for review", failed: "Build failed",
+  queued: "Queued", running: "Building", completed: "Submitted for review", failed: "Build failed", cancelled: "Cancelled",
 };
 
 function post(body: object): RequestInit {
@@ -61,6 +62,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
   const [repositoryId, setRepositoryId] = useState("");
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [openLogs, setOpenLogs] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const client = useQueryClient();
@@ -247,22 +249,43 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
           {!!builds.data?.pages[0]?.length && (
             <ul className="divide-y divide-border-primary">
               {builds.data.pages.flat().map((item) => (
-                <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
-                  <div className="min-w-0 space-y-1">
-                    <a className="break-all text-text-secondary underline underline-offset-4" target="_blank" rel="noreferrer"
-                      href={`https://github.com/${item.repository}/tree/${item.commit_sha}`}>
-                      {item.repository} · <code>{item.commit_sha.slice(0, 12)}</code>
-                    </a>
-                    <p className="text-xs tabular-nums text-text-secondary" aria-live="polite">
-                      {buildStatus[item.status]}{item.attempts > 0 && ` · Attempt ${item.attempts}`}
-                    </p>
-                    {item.error && <p className="break-words text-semantic-danger">{item.error}</p>}
+                <li key={item.id} className="space-y-3 py-3 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <a className="break-all text-text-secondary underline underline-offset-4" target="_blank" rel="noreferrer"
+                        href={`https://github.com/${item.repository}/tree/${item.commit_sha}`}>
+                        {item.repository} · <code className="whitespace-nowrap">{item.commit_sha.slice(0, 12)}</code>
+                      </a>
+                      <p className="text-xs tabular-nums text-text-secondary" aria-live="polite">
+                        {buildStatus[item.status]} · Attempt {item.status === "queued" ? item.attempts + 1 : item.attempts}
+                      </p>
+                      {item.error && <p className="break-words text-semantic-danger">{item.error}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {item.attempts > 0 && (
+                        <Button size="sm" variant="secondary" aria-expanded={openLogs === item.id}
+                          onClick={() => setOpenLogs(openLogs === item.id ? null : item.id)}>
+                          {openLogs === item.id ? "Hide logs" : "View logs"}
+                        </Button>
+                      )}
+                      {(item.status === "queued" || item.status === "running") && (
+                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(async () => {
+                          const attempt = item.status === "queued" ? item.attempts + 1 : item.attempts;
+                          await extensionRequest<Build>(`${buildsPath}/${item.id}/cancel`, post({ attempt }));
+                          await builds.refetch();
+                        })}>Cancel build</Button>
+                      )}
+                      {(item.status === "failed" || item.status === "cancelled") && (
+                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(async () => {
+                          await extensionRequest<Build>(`${buildsPath}/${item.id}/retry`, post({ expected_attempt: item.attempts }));
+                          await builds.refetch();
+                        })}>Retry build</Button>
+                      )}
+                    </div>
                   </div>
-                  {item.status === "failed" && (
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(async () => {
-                      await extensionRequest<Build>(`${buildsPath}/${item.id}/retry`, post({ expected_attempt: item.attempts }));
-                      await builds.refetch();
-                    })}>Retry build</Button>
+                  {openLogs === item.id && (
+                    <BuildAttemptLogs path={`${buildsPath}/${item.id}`} actorId={actorId} attempts={item.attempts}
+                      running={item.status === "running"} />
                   )}
                 </li>
               ))}

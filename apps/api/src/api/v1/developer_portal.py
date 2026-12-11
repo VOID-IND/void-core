@@ -13,7 +13,8 @@ from src.core.config import settings
 from src.core.database import get_db
 from src.schemas.common import ResponseEnvelope
 from src.schemas.developer_portal import (
-    BuildReleaseRequest, BuildResponse, RepositoryLinkCreate, RepositoryLinkResponse, RetryBuildRequest,
+    BuildLogResponse, BuildReleaseRequest, BuildResponse, CancelBuildRequest, RepositoryLinkCreate,
+    RepositoryLinkResponse, RetryBuildRequest,
 )
 from src.schemas.marketplace import CommitSha, SubmissionResponse
 from src.services.app_artifact import MAX_ARTIFACT_BYTES
@@ -114,7 +115,7 @@ async def build_release(
 async def list_builds(
     publisher_id: UUID, workspace_id: UUID, actor: Actor, portal: Portal, before: UUID | None = None, limit: Limit = 25,
 ):
-    return ResponseEnvelope(data=await BuildQueue(portal).list(actor, publisher_id, workspace_id, before, limit))
+    return ResponseEnvelope(data=await BuildQueue(portal).list_builds(actor, publisher_id, workspace_id, before, limit))
 
 
 @router.post(
@@ -127,3 +128,24 @@ async def retry_build(
     return ResponseEnvelope(data=await BuildQueue(portal).retry(
         actor, publisher_id, workspace_id, build_id, payload.expected_attempt,
     ))
+
+
+@router.get(
+    f"{WORKSPACE_BUILDS}/{{build_id}}/logs", response_model=ResponseEnvelope[list[BuildLogResponse]],
+    dependencies=[Depends(require_github_builds)],
+)
+async def build_logs(
+    publisher_id: UUID, workspace_id: UUID, build_id: UUID, actor: Actor, portal: Portal,
+    attempt: Annotated[int, Query(ge=1, le=2_147_483_647)],
+):
+    return ResponseEnvelope(data=await BuildQueue(portal).logs(actor, publisher_id, workspace_id, build_id, attempt))
+
+
+@router.post(
+    f"{WORKSPACE_BUILDS}/{{build_id}}/cancel", response_model=ResponseEnvelope[BuildResponse],
+    dependencies=[Depends(require_github_builds)],
+)
+async def cancel_build(
+    publisher_id: UUID, workspace_id: UUID, build_id: UUID, payload: CancelBuildRequest, actor: Actor, portal: Portal,
+):
+    return ResponseEnvelope(data=await BuildQueue(portal).cancel(actor, publisher_id, workspace_id, build_id, payload.attempt))

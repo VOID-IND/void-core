@@ -34,6 +34,15 @@ class BuildProvenance:
     builder: str = BUILDER
 
 
+async def _stop_process(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is None:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+    await process.wait()
+
+
 async def build_package(source: GitHubBuildSource) -> tuple[bytes, BuildProvenance]:
     node = shutil.which("node")
     vdk = Path(__file__).resolve().parents[4] / "packages" / "vdk"
@@ -58,25 +67,29 @@ async def build_package(source: GitHubBuildSource) -> tuple[bytes, BuildProvenan
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(raw)
         output = scratch / "release.voidapp"
-        try:
-            process = await asyncio.create_subprocess_exec(
+        spawned = asyncio.create_task(
+            asyncio.create_subprocess_exec(
                 str(Path(node).resolve()), "--permission", "--max-old-space-size=64",
                 f"--allow-fs-read={scratch}", f"--allow-fs-write={output}",
                 str(runner / "bin" / "void-vdk.mjs"), "pack", str(package), str(output),
                 cwd=scratch, env={"TZ": "UTC"},
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
+        )
+        try:
+            process = await asyncio.shield(spawned)
+        except asyncio.CancelledError:
+            try:
+                await _stop_process(await spawned)
+            except OSError:
+                pass
+            raise
         except OSError as exc:
             raise BuildUnavailable("Could not start the local VDK builder.") from exc
         try:
             code = await asyncio.wait_for(process.wait(), timeout=BUILD_TIMEOUT)
         except (TimeoutError, asyncio.CancelledError) as exc:
-            if process.returncode is None:
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-            await process.wait()
+            await _stop_process(process)
             if isinstance(exc, asyncio.CancelledError):
                 raise
             raise BuildFailed("The local build timed out.") from exc

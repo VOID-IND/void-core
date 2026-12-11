@@ -1,26 +1,44 @@
 """Durable local GitHub builds backed by the shared scheduled_jobs table."""
 
 import asyncio
+from collections.abc import Coroutine
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import IntEnum
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.models.developer_portal import PublisherBuild, PublisherRepository
+from src.models.developer_portal import PublisherBuild, PublisherBuildLog, PublisherRepository
 from src.models.scheduling import ScheduledJob
 from src.models.user import User
-from src.schemas.developer_portal import BuildResponse
+from src.schemas.developer_portal import BuildLogResponse, BuildResponse
 from src.services.developer_portal import DeveloperPortal
-from src.services.github_marketplace import GitHubSourceVerifier
+from src.services.github_build import BuildFailed, BuildUnavailable, build_package
+from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
 
 BUILD_JOB = "build_github_release"
 LEASE = timedelta(seconds=90)
+CANCELLATION_POLL_SECONDS = 0.25
 logger = logging.getLogger(__name__)
+
+
+class LogPosition(IntEnum):
+    START = 0
+    FETCH = 1
+    PACKAGE = 2
+    SUBMIT = 3
+    OUTCOME = 4
+
+
+def _log(db: AsyncSession, build_id: UUID, attempt: int, position: LogPosition, message: str) -> None:
+    db.add(PublisherBuildLog(build_id=build_id, attempt=attempt, position=position, message=message[:500]))
 
 
 def _response(build: PublisherBuild, job: ScheduledJob, repository: str) -> BuildResponse:
@@ -68,7 +86,7 @@ class BuildQueue:
         await self.db.flush()
         return _response(build, job, link.repository)
 
-    async def list(
+    async def list_builds(
         self, actor: User, publisher_id: UUID, workspace_id: UUID, before: UUID | None, limit: int,
     ) -> list[BuildResponse]:
         await self.portal.registry._owned_publisher(actor, publisher_id)
@@ -79,20 +97,53 @@ class BuildQueue:
         rows = await self.db.execute(stmt.order_by(PublisherBuild.id.desc()).limit(limit))
         return [_response(*row) for row in rows]
 
+    async def _find_build(self, actor: User, publisher_id: UUID, workspace_id: UUID, build_id: UUID, *, lock: bool):
+        await self.portal.registry._owned_publisher(actor, publisher_id)
+        await self.portal.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
+        stmt = self._scoped(publisher_id, workspace_id).where(PublisherBuild.id == build_id)
+        if lock:
+            stmt = stmt.with_for_update(of=ScheduledJob)
+        row = (await self.db.execute(stmt)).one_or_none()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Build not found.")
+        return row
+
+    async def logs(
+        self, actor: User, publisher_id: UUID, workspace_id: UUID, build_id: UUID, attempt: int,
+    ) -> list[BuildLogResponse]:
+        build, _, _ = await self._find_build(actor, publisher_id, workspace_id, build_id, lock=False)
+        rows = await self.db.scalars(select(PublisherBuildLog).where(
+            PublisherBuildLog.build_id == build.id, PublisherBuildLog.attempt == attempt,
+        ).order_by(PublisherBuildLog.position))
+        return [BuildLogResponse.model_validate(row) for row in rows]
+
+    async def cancel(
+        self, actor: User, publisher_id: UUID, workspace_id: UUID, build_id: UUID, attempt: int,
+    ) -> BuildResponse:
+        build, job, repository = await self._find_build(actor, publisher_id, workspace_id, build_id, lock=True)
+        if job.status == "cancelled" and job.attempts == attempt:
+            return _response(build, job, repository)
+        if job.status not in {"queued", "running"}:
+            raise HTTPException(status_code=409, detail="Only queued or running builds can be cancelled.")
+        queued = job.status == "queued"
+        active_attempt = job.attempts + 1 if queued else job.attempts
+        if active_attempt != attempt:
+            raise HTTPException(status_code=409, detail="The build attempt changed. Refresh builds before cancelling.")
+        job.attempts = attempt
+        job.status = "cancelled"
+        job.locked_until = None
+        job.last_error = None
+        message = "Cancelled by the publisher before the worker started." if queued else "Cancelled by the publisher."
+        _log(self.db, build.id, attempt, LogPosition.OUTCOME, message)
+        return _response(build, job, repository)
+
     async def retry(
         self, actor: User, publisher_id: UUID, workspace_id: UUID, build_id: UUID, expected_attempt: int,
     ) -> BuildResponse:
-        await self.portal.registry._owned_publisher(actor, publisher_id)
-        await self.portal.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
-        row = (await self.db.execute(self._scoped(publisher_id, workspace_id).where(
-            PublisherBuild.id == build_id,
-        ).with_for_update(of=ScheduledJob))).one_or_none()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Build not found.")
-        build, job, repository = row
+        build, job, repository = await self._find_build(actor, publisher_id, workspace_id, build_id, lock=True)
         await self.portal.authorize_release_link(actor, publisher_id, build.link_id, workspace_id)
-        if job.status != "failed":
-            raise HTTPException(status_code=409, detail="Only failed builds can be retried.")
+        if job.status not in {"failed", "cancelled"}:
+            raise HTTPException(status_code=409, detail="Only failed or cancelled builds can be retried.")
         if job.attempts != expected_attempt:
             raise HTTPException(status_code=409, detail="The build already ran again. Refresh builds and review the latest result.")
         build.requested_by = actor.id
@@ -121,17 +172,50 @@ async def claim_build(db: AsyncSession) -> Claim | None:
     )
     if job is None:
         return None
+    if job.status == "running":
+        _log(db, job.publisher_build_id, job.attempts, LogPosition.OUTCOME, "The worker lease expired.")
     job.status = "running"
     job.attempts += 1
     job.locked_until = func.now() + LEASE
+    _log(db, job.publisher_build_id, job.attempts, LogPosition.START, "The worker started this attempt.")
     return Claim(job.id, job.publisher_build_id, job.attempts)
 
 
-async def _active_job(db: AsyncSession, claim: Claim) -> ScheduledJob | None:
-    return await db.scalar(select(ScheduledJob).where(
+async def _active_job(db: AsyncSession, claim: Claim, *, lock: bool = False) -> ScheduledJob | None:
+    stmt = select(ScheduledJob).where(
         ScheduledJob.id == claim.job_id, ScheduledJob.status == "running", ScheduledJob.attempts == claim.attempt,
         ScheduledJob.locked_until > func.now(),
-    ).with_for_update())
+    )
+    return await db.scalar(stmt.with_for_update() if lock else stmt)
+
+
+class InactiveClaim(Exception):
+    """The worker no longer owns the active attempt."""
+
+
+async def _stage(
+    sessions: async_sessionmaker[AsyncSession], claim: Claim, position: LogPosition, message: str,
+) -> None:
+    async with sessions.begin() as db:
+        if await _active_job(db, claim, lock=True) is None:
+            raise InactiveClaim
+        _log(db, claim.build_id, claim.attempt, position, message)
+
+
+async def _cancellable[T](
+    sessions: async_sessionmaker[AsyncSession], claim: Claim, operation: Coroutine[Any, Any, T],
+) -> T:
+    task = asyncio.create_task(operation)
+    try:
+        while not (await asyncio.wait({task}, timeout=CANCELLATION_POLL_SECONDS))[0]:
+            async with sessions() as db:
+                if await _active_job(db, claim) is None:
+                    raise InactiveClaim
+        return await task
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def _authorized_source(portal: DeveloperPortal, claim: Claim) -> tuple[PublisherBuild, User, PublisherRepository]:
@@ -153,13 +237,21 @@ async def run_claim(
 ) -> None:
     try:
         async with sessions() as db:
+            if await _active_job(db, claim) is None:
+                return
             portal = DeveloperPortal(db, source)
             build, _, link = await _authorized_source(portal, claim)
             commit = build.commit_sha
         # GitHub and the VDK have their own deadlines. No database transaction is held while they run.
-        package, provenance = await portal.build_artifact(link, commit, platform_api_version)
+        await _stage(sessions, claim, LogPosition.FETCH, "Fetching the pinned GitHub commit and declared files.")
+        source_files = await _cancellable(sessions, claim, source.build_source(
+            link.repository, link.repository_id, commit, link.app_key, platform_api_version,
+        ))
+        await _stage(sessions, claim, LogPosition.PACKAGE, "Packaging and verifying the files with the local VDK.")
+        package, provenance = await _cancellable(sessions, claim, build_package(source_files))
+        await _stage(sessions, claim, LogPosition.SUBMIT, "Verifying the artifact for marketplace review.")
         async with sessions.begin() as db:
-            job = await _active_job(db, claim)
+            job = await _active_job(db, claim, lock=True)
             if job is None:
                 return
             portal = DeveloperPortal(db, source)
@@ -170,19 +262,31 @@ async def run_claim(
             build.submission_id = submission.id
             job.status = "completed"
             job.locked_until = None
+            _log(db, claim.build_id, claim.attempt, LogPosition.OUTCOME, "Submitted the verified artifact for marketplace review.")
+        return
+    except InactiveClaim:
         return
     except HTTPException as exc:
         error = str(exc.detail)
+    except (GitHubUnavailable, BuildUnavailable, BuildFailed) as exc:
+        error = str(exc)
+    except OSError:
+        error = "The local builder could not use its scratch directory."
+    except ValidationError:
+        error = "GitHub commit contains an invalid manifest."
+    except ValueError as exc:
+        error = str(exc)
     except Exception as exc:
         logger.error("Local GitHub build %s failed with %s", claim.build_id, type(exc).__name__)
         error = "The local build worker encountered an error. Retry the build."
 
     async with sessions.begin() as db:
-        job = await _active_job(db, claim)
+        job = await _active_job(db, claim, lock=True)
         if job is not None:
             job.status = "failed"
             job.last_error = error[:500]
             job.locked_until = None
+            _log(db, claim.build_id, claim.attempt, LogPosition.OUTCOME, job.last_error)
 
 
 async def build_worker_loop(

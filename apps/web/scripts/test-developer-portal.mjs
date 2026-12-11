@@ -90,6 +90,28 @@ try {
     await button(builds, "Retry build").click();
     await builds.getByText("Build failed · Attempt 2", { exact: true }).waitFor();
     assert.equal(await builds.getByRole("listitem").count(), 2);
+    const failed = builds.getByRole("listitem").filter({ hasText: "999999999999" });
+    await button(failed, "View logs").click();
+    const failedLogs = failed.getByRole("region", { name: "Build logs", exact: true });
+    await failedLogs.getByRole("heading", { name: "Attempt 2 logs" }).waitFor();
+    await failedLogs.getByText("GitHub could not provide the configured repository or commit.", { exact: true }).waitFor();
+    await button(failedLogs, "Previous attempt").click();
+    await failedLogs.getByRole("heading", { name: "Attempt 1 logs" }).waitFor();
+    await failedLogs.getByText("The worker started this attempt.", { exact: true }).waitFor();
+    await button(failed, "Hide logs").click();
+
+    await publisher.getByLabel("Commit SHA").fill("8".repeat(40));
+    await button(publisher, "Build and submit").click();
+    const slowBuild = builds.getByRole("listitem").filter({ hasText: "888888888888" });
+    await slowBuild.getByText("Building · Attempt 1", { exact: true }).waitFor();
+    await button(slowBuild, "View logs").click();
+    const slowLogs = slowBuild.getByRole("region", { name: "Build logs", exact: true });
+    await slowLogs.getByText("Fetching the pinned GitHub commit and declared files.", { exact: true }).waitFor();
+    await button(slowBuild, "Cancel build").click();
+    await slowBuild.getByText("Cancelled · Attempt 1", { exact: true }).waitFor();
+    await slowLogs.getByText("Cancelled by the publisher.", { exact: true }).waitFor();
+    const afterCancel = await publisherSession.request.get(submissionsUrl, { headers });
+    assert.deepEqual((await afterCancel.json()).data.map(item => item.id), [provenance.id]);
   } else {
     await publisher.getByLabel("Release package").setInputFiles(packagePath);
     await button(publisher, "Submit for review").click();
@@ -134,7 +156,7 @@ try {
   await history.getByText("Pinned source and artifact reviewed.", { exact: true }).waitFor();
   await publisher.reload();
   await history.getByText("Approved", { exact: true }).waitFor();
-  console.log(`Developer portal Chrome checks passed: onboarding, GitHub link, ${build ? "queued builds, concurrent duplicate requests, failure, retry, and provenance" : "package upload"}, independent review, and persisted status.`);
+  console.log(`Developer portal Chrome checks passed: onboarding, GitHub link, ${build ? "duplicate builds, per-attempt logs, retry, cancellation and provenance" : "package upload"}, independent review, and persisted status.`);
 } finally {
   await browser.close();
 }

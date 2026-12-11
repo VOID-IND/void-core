@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.app_registry import RegistryRecord
@@ -38,3 +38,16 @@ class PublisherBuild(Base, RegistryRecord):
     requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
     submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("marketplace_submissions.id", ondelete="SET NULL"))
+
+
+class PublisherBuildLog(Base, RegistryRecord):
+    __tablename__ = "publisher_build_logs"
+    __table_args__ = (
+        UniqueConstraint("build_id", "attempt", "position", name="uq_publisher_build_log_position"),
+        CheckConstraint("attempt > 0 AND position BETWEEN 0 AND 4", name="ck_publisher_build_log_position"),
+    )
+
+    build_id: Mapped[UUID] = mapped_column(ForeignKey("publisher_builds.id", ondelete="CASCADE"), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)

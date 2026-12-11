@@ -1,5 +1,10 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local build logs and cancellation · 2026-12-12
+
+- In **Developer portal → Builds**, use **View logs** to inspect each attempt. **Cancel build** is available while queued or running. Cancelled builds can be retried. The loopback demo has a delayed commit of 40 eights for cancellation testing. [Local walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)
+- Revision `0022_build_logs` passed local upgrade, empty-history downgrade and drift checks. All 110 API and worker tests passed, including workspace scoping, retries, fetch and package interruption, and child process cleanup. Chrome exercised attempt navigation and active cancellation. The Builds panel was inspected at 375px, 768px and 1440px. [Logs and cancellation ADR](../decisions/0019-local-build-logs-and-cancellation.md)
+
 ## Local GitHub build queue · 2026-12-12
 
 - Run `VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh`. The local API starts the build worker and applies `0021_local_build_queue` to disposable PostgreSQL. A build for the fixture commit of 40 ones enters marketplace review. A commit of 40 nines produces a visible error and exercises **Retry build**. [Local walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)

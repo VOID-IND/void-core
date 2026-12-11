@@ -108,9 +108,11 @@ VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh
 3. In a separate browser session, sign in as `canvas-owner@example.com` with the same password. Open **Canvas Lab A → Apps → Marketplace reviews → Review**. Inspect the commit, tree and artifact SHA-256, then approve the release. To install it, choose it from **Catalog** and grant its workspace permissions.
 4. Click **Refresh status** in the publisher's **Release history** to see the approval.
 
-To see a failure, queue a commit of 40 nines. The fixture only serves the commit of 40 ones. **Retry build** runs the failed commit again and increments its attempt count.
+To see a failure, queue a commit of 40 nines. **Retry build** runs the failed commit again and advances the attempt. Click **View logs** on the build row and switch between attempts to see each outcome.
 
-Run the browser test against a fresh build demo. It checks concurrent duplicate submissions, a failed build and a retry, and marketplace approval for a successful build.
+To try cancelling a running build, queue `8888888888888888888888888888888888888888`. The fixture pauses the GitHub response for 12 seconds. Click **Cancel build** while it is queued or building, then open **View logs** to see the cancellation. A cancelled build can be retried.
+
+Run the browser test against a fresh build demo. It checks concurrent duplicate submissions, per-attempt logs, retry, cancellation during a GitHub fetch, and marketplace approval for a successful build.
 
 ```sh
 orbit_test_tools=$(mktemp -d)
