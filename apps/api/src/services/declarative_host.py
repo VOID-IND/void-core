@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.project import Project
 from src.models.user import User
-from src.schemas.declarative_host import BoardModule, HostedModule
+from src.schemas.declarative_host import BoardModule, HostedModule, ModuleDescriptor
 from src.schemas.extension_manifest import Contribution, ExtensionManifest
 from src.services.app_artifact import read_board_modules
 from src.services.app_registry_service import AppRegistryService
@@ -62,11 +62,11 @@ class DeclarativeHost:
 
     @staticmethod
     def _view(
-        installation: WorkspaceAppInstallation, surface: HostSurface, module: Contribution, board: BoardModule,
+        installation: WorkspaceAppInstallation, surface: HostSurface, module: Contribution, board: ModuleDescriptor,
     ) -> HostedModule:
         return HostedModule(
             installation_id=installation.id, version_id=installation.version_id, module_id=module.id,
-            title=module.title, lanes=board.lanes,
+            title=module.title, type=board.type, lanes=board.lanes if isinstance(board, BoardModule) else [],
             can_write=surface.can_write and "storage:write" in installation.approved_scopes,
         )
 

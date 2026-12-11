@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { extensionHostEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
@@ -48,6 +50,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, workspaces, activeWorkspace, loading, setActiveWorkspaceId, signOut } = useWorkspace();
+  const canManageApps = extensionHostEnabled && !!activeWorkspace && !!user && !user.is_private_member &&
+    (activeWorkspace.owner_id === user.id || ["owner", "co_owner", "admin"].includes(activeWorkspace.my_role ?? ""));
+  const hostedModules = useHostedModules(canManageApps ? activeWorkspace?.id : undefined);
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -697,14 +703,21 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <FolderKanban className="w-4 h-4 text-text-muted" />
                     <span>Projects</span>
                   </Link>
-                  {process.env.NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED === "true" && !user?.is_private_member &&
-                    (activeWorkspace?.owner_id === user?.id ||
-                      ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role ?? "")) && (
+                  {canManageApps && (
                       <Link href="/dashboard/apps" className={navItemClass("/dashboard/apps")}>
                         <LayoutPanelTop aria-hidden className="w-4 h-4 text-text-muted" />
                         <span>Apps</span>
                       </Link>
                     )}
+                  {canManageApps && hostedModules.data?.map((module) => {
+                    const href = moduleHref(module);
+                    return (
+                      <Link key={href} href={href} className={navItemClass(href)} aria-current={pathname === href ? "page" : undefined}>
+                        <LayoutPanelTop aria-hidden className="w-4 h-4 shrink-0 text-text-muted" />
+                        <span className="truncate">{module.title}</span>
+                      </Link>
+                    );
+                  })}
                   <Link href="/dashboard/competitions" className={navItemClass("/dashboard/competitions")}>
                     <Trophy className="w-4 h-4 text-text-muted" />
                     <span>Hackathons & Events</span>
@@ -808,9 +821,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient());
   return (
     <WorkspaceProvider>
-      <DashboardShell>{children}</DashboardShell>
+      <QueryClientProvider client={queryClient}>
+        <DashboardShell>{children}</DashboardShell>
+      </QueryClientProvider>
     </WorkspaceProvider>
   );
 }

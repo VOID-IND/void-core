@@ -4,14 +4,43 @@
   "publisher": "orbit",
   "namespace": "orbit",
   "name": "ORBIT Canvas",
-  "description": "A declarative board for organizing project and workspace notes.",
-  "version": "0.1.0",
-  "platformApi": {"minimum": "1.0.0", "maximumExclusive": "2.0.0"},
+  "description": "Create and revisit whiteboards in your workspace and projects.",
+  "version": "0.2.0",
+  "platformApi": {
+    "minimum": "1.0.0",
+    "maximumExclusive": "2.0.0"
+  },
   "modules": [
-    {"id": "workspace-canvas", "type": "workspace.page", "title": "ORBIT Canvas", "entry": "ui/canvas.json"},
-    {"id": "project-canvas", "type": "project.tab", "title": "Canvas", "entry": "ui/canvas.json"}
+    {
+      "id": "workspace-canvas",
+      "type": "workspace.page",
+      "title": "ORBIT Canvas",
+      "entry": "ui/canvas.json"
+    },
+    {
+      "id": "project-canvas",
+      "type": "project.tab",
+      "title": "Canvas",
+      "entry": "ui/canvas.json"
+    }
   ],
-  "permissions": {"scopes": ["projects:read", "storage:read", "storage:write"]},
-  "runtime": {"type": "declarative"},
-  "storage": {"collections": [{"name": "notes", "schemaPath": "schemas/note.json", "schemaVersion": 1}]}
+  "permissions": {
+    "scopes": [
+      "projects:read",
+      "storage:read",
+      "storage:write"
+    ]
+  },
+  "runtime": {
+    "type": "declarative"
+  },
+  "storage": {
+    "collections": [
+      {
+        "name": "whiteboards",
+        "schemaPath": "schemas/whiteboard.json",
+        "schemaVersion": 1
+      }
+    ]
+  }
 }

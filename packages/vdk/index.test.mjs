@@ -67,7 +67,7 @@ test("Canvas packages are reproducible and include only the declared members", a
     const bytes = await readFile(one);
     assert.deepEqual(bytes, await readFile(two));
     const members = unzipSync(bytes);
-    assert.deepEqual(Object.keys(members).sort(), ["manifest.json", "schemas/note.json", "ui/canvas.json"]);
+    assert.deepEqual(Object.keys(members).sort(), ["manifest.json", "schemas/whiteboard.json", "ui/canvas.json"]);
     assert.equal(JSON.parse(Buffer.from(members["manifest.json"])).id, "orbit.canvas");
   } finally {
     await rm(temp, { force: true, recursive: true });

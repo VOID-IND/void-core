@@ -14,6 +14,8 @@
 
 - Added a private VDK, declarative note-board host and ORBIT Canvas reference package. Revision `0016_host_storage` partitions workspace, project and direct SDK records while preserving the installation quota.
 
+- Added the local workspace app catalog, consent UI, dynamic module navigation and ORBIT Canvas `0.2.0` whiteboards through the extension storage API. Revision `0017_app_availability` adds auditable disable and enable. Uninstall uses terminal revocation. See the [local demo](../../examples/orbit-canvas/README.md).
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10

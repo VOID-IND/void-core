@@ -101,6 +101,14 @@ export function createHostClient(options) {
       } while (cursor);
       return modules;
     },
+    whiteboards(workspaceId, installationId, moduleId, projectId) {
+      const path = `/extension-storage/workspaces/${segment(workspaceId)}/modules/${segment(installationId)}/${segment(moduleId)}/records`;
+      const { list, create, replace } = records(request, path, { project_id: projectId });
+      return {
+        list, create, replace,
+        get: (id) => request(`${path}/${segment(id)}` + query({ project_id: projectId })),
+      };
+    },
     board(workspaceId, installationId, moduleId, projectId) {
       const path = `${root(workspaceId)}/${segment(installationId)}/${segment(moduleId)}/notes`;
       return records(request, path, { project_id: projectId });

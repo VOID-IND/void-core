@@ -3,16 +3,11 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { LayoutPanelTop, Plus, Trash2, X } from "lucide-react";
 import {
-  BoardNote, createHostClient, HostedModule, RecordItem,
+  BoardNote, HostedModule, RecordItem,
 } from "@void-platform/vdk";
 import { Button } from "@/components/ui/button";
-import { API_BASE_URL, ApiClient } from "@/lib/api";
-
-const host = createHostClient({
-  baseUrl: API_BASE_URL,
-  getToken: () => ApiClient.getToken(),
-  refreshSession: () => ApiClient.refreshSession(),
-});
+import { host, useHostedModules } from "./extension-client";
+import { WhiteboardModule } from "./whiteboard-module";
 
 type NoteRecord = RecordItem<BoardNote>;
 type Draft = { id?: string; note: BoardNote };
@@ -24,7 +19,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "Could not load the app.";
 }
 
-function CanvasBoard({
+function NoteBoard({
   module, workspaceId, projectId,
 }: {
   module: HostedModule;
@@ -221,35 +216,24 @@ function CanvasBoard({
   );
 }
 
-export function HostedModuleArea({ workspaceId, projectId }: { workspaceId: string; projectId?: string }) {
-  const [modules, setModules] = useState<HostedModule[]>([]);
+export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
+  workspaceId: string;
+  projectId?: string;
+  moduleKey?: string;
+}) {
+  const query = useHostedModules(workspaceId, projectId);
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const keyOf = (module: HostedModule) => `${module.installation_id}:${module.module_id}`;
-
-  useEffect(() => {
-    let current = true;
-    host.modules(workspaceId, projectId).then((result) => {
-      if (!current) return;
-      setModules(result);
-      if (!projectId && result.length) setSelected(keyOf(result[0]));
-      setLoading(false);
-    }).catch((err: unknown) => {
-      if (!current) return;
-      setError(message(err));
-      setLoading(false);
-    });
-    return () => { current = false; };
-  }, [workspaceId, projectId]);
-
-  if (loading) return projectId ? null : <p role="status" className="text-sm text-text-secondary">Loading apps…</p>;
-  if (error) return <p role="alert" className="text-sm text-semantic-danger">{error}</p>;
+  if (query.isPending) return projectId ? null : <p role="status" className="text-sm text-text-secondary">Loading apps…</p>;
+  if (query.isError) return <p role="alert" className="text-sm text-semantic-danger">{message(query.error)}</p>;
+  const modules = query.data;
+  const selection = moduleKey ?? selected;
+  const active = selection ? modules.find((module) => keyOf(module) === selection) : !projectId ? modules[0] : undefined;
+  if (moduleKey && !active) return <p className="text-sm text-text-secondary">This app is unavailable in this workspace.</p>;
   if (!modules.length) return projectId ? null : <p className="text-sm text-text-secondary">No workspace apps are installed.</p>;
-  const active = modules.find((module) => keyOf(module) === selected);
   return (
     <section aria-label={projectId ? "Project apps" : "Workspace apps"} className="min-w-0 space-y-4">
-      {(projectId || modules.length > 1) && (
+      {(!moduleKey && (projectId || modules.length > 1)) && (
         <div role="group" aria-label="App views" className="flex flex-wrap items-center gap-2 border-b border-border-primary pb-2">
           {modules.map((module) => (
             <Button key={keyOf(module)} className={focus} variant={module === active ? "secondary" : "ghost"} size="sm"
@@ -264,10 +248,13 @@ export function HostedModuleArea({ workspaceId, projectId }: { workspaceId: stri
           )}
         </div>
       )}
-      {active && (
-        <CanvasBoard key={`${keyOf(active)}:${active.version_id}`} module={active}
+      {active && (active.type === "whiteboard" ? (
+        <WhiteboardModule key={`${keyOf(active)}:${active.version_id}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
-      )}
+      ) : (
+        <NoteBoard key={`${keyOf(active)}:${active.version_id}`} module={active}
+          workspaceId={workspaceId} projectId={projectId} />
+      ))}
     </section>
   );
 }

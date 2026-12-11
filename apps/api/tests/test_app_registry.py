@@ -759,7 +759,7 @@ async def test_artifact_revocation_blocks_storage_and_unsupported_schemas_fail_a
 
 
 def canvas_example():
-    root = Path(__file__).resolve().parents[3] / "examples/orbit-canvas"
+    root = Path(__file__).parent / "fixtures/note-board"
     manifest = json.loads((root / "void.manifest.json").read_bytes())
     namespace = f"canvas-test-{uuid4().hex[:8]}"
     manifest.update(id=f"{namespace}.canvas", publisher=namespace, namespace=namespace)
@@ -770,7 +770,7 @@ def canvas_example():
     return manifest, files
 
 
-async def test_orbit_canvas_uses_isolated_host_partitions_and_project_permissions(registry, db_sessions):
+async def test_note_board_uses_isolated_host_partitions_and_project_permissions(registry, db_sessions):
     manifest, files = canvas_example()
     publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
     release, artifact = await offered_package(registry, publisher, manifest, files)
@@ -860,3 +860,79 @@ async def test_host_admission_rejects_invalid_declarative_board(registry):
     )
     assert response.status_code == 422
     assert "declared collection" in response.json()["detail"]
+
+
+async def test_whiteboard_storage_and_availability_respect_workspace_boundaries(registry, db_sessions):
+    root = Path(__file__).resolve().parents[3] / "examples/orbit-canvas"
+    manifest = json.loads((root / "void.manifest.json").read_bytes())
+    namespace = f"workspace-boards-{uuid4().hex[:8]}"
+    manifest.update(id=f"{namespace}.canvas", publisher=namespace, namespace=namespace)
+    files = {path: json.loads((root / path).read_bytes()) for path in ("ui/canvas.json", "schemas/whiteboard.json")}
+    async with db_sessions() as db:
+        db.add(WorkspaceMembership(workspace_id=registry.second_workspace.id, user_id=registry.publisher.id, role="member"))
+        await db.commit()
+
+    publisher = data(await registry.create_publisher(slug=namespace, namespace=namespace), 201)
+    release, artifact = await offered_package(registry, publisher, manifest, files)
+    data(await registry.offer(publisher["id"], release["id"], registry.second_workspace))
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    second = await install_for(registry, release, artifact, registry.second_workspace, registry.second_owner)
+    async with db_sessions() as db:
+        rows = (await db.execute(select(ExtensionCollection.workspace_id, ExtensionCollection.name).where(
+            ExtensionCollection.installation_id.in_((UUID(installed["id"]), UUID(second["id"]))),
+        ))).all()
+        assert set(rows) == {(registry.workspace.id, "whiteboards"), (registry.second_workspace.id, "whiteboards")}
+
+    manager = session_headers(registry.administrator)
+    second_manager = session_headers(registry.second_owner)
+    modules = f"/api/v1/extension-host/workspaces/{registry.workspace.id}/modules"
+    second_modules = f"/api/v1/extension-host/workspaces/{registry.second_workspace.id}/modules"
+    records = f"{STORAGE}/workspaces/{registry.workspace.id}/modules/{installed['id']}/workspace-canvas/records"
+    second_records = f"{STORAGE}/workspaces/{registry.second_workspace.id}/modules/{second['id']}/workspace-canvas/records"
+    installation = f"{registry.workspace_path(registry.workspace, 'installations')}/{installed['id']}"
+    assert data(await registry.client.get(modules, headers=manager))["items"][0]["type"] == "whiteboard"
+    board = {"title": "Plan", "elements": [
+        {"kind": "arrow", "x": 10, "y": 30, "x2": 160, "y2": 140, "text": ""},
+    ]}
+    saved = data(await registry.client.post(records, headers=manager, json=board), 201)
+    record = f"{records}/{saved['id']}"
+    assert data(await registry.client.get(record, headers=manager))["data"] == board
+    assert (await registry.client.get(record, headers=second_manager)).status_code == 403
+    assert data(await registry.client.get(second_records, headers=second_manager))["items"] == []
+    assert (await registry.client.put(
+        f"{second_records}/{saved['id']}", headers=second_manager, json=board,
+    )).status_code == 404
+    assert (await registry.client.post(records, headers=manager, json={
+        **board, "elements": [{**board["elements"][0], "kind": "html"}],
+    })).status_code == 422
+
+    credential = storage_auth(await mint(registry, installed, ["storage:read"]))
+    direct = f"{STORAGE}/collections/whiteboards/records/{saved['id']}"
+    assert (await registry.client.get(direct, headers=credential)).status_code == 404
+    availability = f"{installation}/availability"
+    expected = {"expected_revision": installed["revision"], "enabled": False}
+    assert (await registry.client.post(availability, headers=second_manager, json=expected)).status_code == 403
+    paused = data(await registry.client.post(availability, headers=manager, json=expected))
+    assert paused["status"] == "disabled" and paused["effective_scopes"] == []
+    assert data(await registry.client.get(modules, headers=manager))["items"] == []
+    assert (await registry.client.get(record, headers=manager)).status_code == 404
+    assert (await registry.client.get(direct, headers=credential)).status_code == 401
+    assert (await registry.client.post(availability, headers=manager, json=expected)).status_code == 409
+
+    resumed = data(await registry.client.post(
+        availability, headers=manager, json={"expected_revision": paused["revision"], "enabled": True},
+    ))
+    assert resumed["status"] == "active" and resumed["effective_scopes"] == installed["effective_scopes"]
+    assert data(await registry.client.get(record, headers=manager))["data"] == board
+    assert (await registry.client.get(direct, headers=credential)).status_code == 401
+    removed = data(await registry.client.post(
+        f"{installation}/revoke", headers=manager, json={"expected_revision": resumed["revision"]},
+    ))
+    assert removed["status"] == "revoked"
+    assert (await registry.client.get(record, headers=manager)).status_code == 404
+    assert (await registry.client.post(
+        availability, headers=manager, json={"expected_revision": removed["revision"], "enabled": True},
+    )).status_code == 409
+    events = data(await registry.client.get(f"{installation}/events", headers=manager))
+    assert [event["action"] for event in events] == ["revoke", "enable", "disable", "install"]
+    assert data(await registry.client.get(second_modules, headers=second_manager))["items"]

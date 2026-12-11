@@ -1,5 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local ORBIT Canvas browser lifecycle · 2026-12-11
+
+- Run `bash examples/orbit-canvas/dev.sh` from the repository root. The launcher creates a new loopback PostgreSQL database and stages the separately packaged VDK release in Canvas Lab A and B. Install from **Apps** using explicit scope approval. See the [manual steps and Chrome test](../../examples/orbit-canvas/README.md).
+- The host renders a generic whiteboard descriptor and mounts workspace navigation from active modules. Whiteboard data is written through the human-authorized extension storage API. Disable and enable retain records and invalidate old credentials. Uninstall uses terminal revocation with retained data.
+- Chrome verified real installation consent, drawing, persistence through reload, two isolated workspaces, disable and enable, terminal uninstall and Core project creation. The full API suite passed 90 tests against a DML-only role. Alembic upgrade, empty-state downgrade and drift checks passed.
+- Local release only. Existing installed `0.1.0` note boards remain supported. A populated installation cannot change storage contracts without a separate migration. No hosted configuration, database or deployment work was performed.
+
+
 ## Declarative host and VDK handoff · 2026-12-11
 
 - `packages/vdk` supplies typed clients, deterministic packaging and a loopback-only install workflow. `examples/orbit-canvas` contains the first declarative workspace page and project tab package plus a live SDK smoke test.

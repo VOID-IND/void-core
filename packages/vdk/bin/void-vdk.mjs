@@ -50,10 +50,10 @@ function post(data) {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) };
 }
 
-async function installLocal(directory, baseUrl, workspaceId) {
+async function stageLocal(directory, baseUrl, workspaceId, install) {
   const parsed = new URL(baseUrl);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || !uuidPattern.test(workspaceId)) {
-    throw new Error("install-local requires a loopback API URL and a workspace UUID.");
+    throw new Error("Local staging requires a loopback API URL and a workspace UUID.");
   }
   const token = process.env.VOID_ACCESS_TOKEN;
   if (!token) throw new Error("Set VOID_ACCESS_TOKEN to a local human session access token.");
@@ -74,6 +74,10 @@ async function installLocal(directory, baseUrl, workspaceId) {
     method: "PUT", headers: { "Content-Type": "application/zip", "X-Artifact-SHA256": digest }, body: artifact,
   });
   await request(`${versions}/${release.id}/offers`, post({ workspace_id: workspaceId }));
+  if (!install) {
+    process.stdout.write(JSON.stringify({ workspace_id: workspaceId, app: manifest.id, version: release.version }) + "\n");
+    return;
+  }
   const result = await request(`${registry}/workspaces/${workspaceId}/installations`, post({
     consent: "approve", version_id: release.id, manifest_digest: release.manifest_digest,
     artifact_digest: digest, approved_scopes: manifest.permissions.scopes,
@@ -88,11 +92,16 @@ async function main([command, directory, target, workspaceId, approval]) {
     return;
   }
   if (command === "install-local" && directory && target && workspaceId && approval === "--approve-manifest-scopes") {
-    await installLocal(directory, target, workspaceId);
+    await stageLocal(directory, target, workspaceId, true);
+    return;
+  }
+  if (command === "offer-local" && directory && target && workspaceId && !approval) {
+    await stageLocal(directory, target, workspaceId, false);
     return;
   }
   throw new Error(
     "Usage: void-vdk pack <app-directory> <output.voidapp>\n" +
+    "       void-vdk offer-local <app-directory> <loopback-api-url> <workspace-id>\n" +
     "       void-vdk install-local <app-directory> <loopback-api-url> <workspace-id> --approve-manifest-scopes",
   );
 }

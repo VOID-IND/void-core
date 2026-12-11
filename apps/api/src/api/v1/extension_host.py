@@ -32,7 +32,13 @@ MODULE = f"{MODULES}/{{installation_id}}/{{module_id}}"
 NOTES = f"{MODULE}/notes"
 
 
+def require_module_type(board: ResolvedBoard, kind: str) -> None:
+    if board.view.type != kind:
+        raise HTTPException(status_code=404, detail="This module does not support this record type.")
+
+
 def _note_bytes(payload: BoardNote, board: ResolvedBoard) -> bytes:
+    require_module_type(board, "note-board")
     if payload.lane not in {lane.id for lane in board.view.lanes}:
         raise HTTPException(status_code=422, detail="This lane does not exist on the board.")
     return canonical_json(payload.model_dump(mode="json"))
@@ -53,6 +59,7 @@ async def list_board_notes(
     project_id: UUID | None = None, after: UUID | None = None, limit: Limit = 25,
 ):
     board = await DeclarativeHost(db).resolve(actor, workspace_id, installation_id, module_id, project_id)
+    require_module_type(board, "note-board")
     records, cursor = await ExtensionStorageService(db).page(board.storage, board.collection, after, limit)
     return ResponseEnvelope(data=StorageRecordPage(
         items=[StorageRecordResponse.model_validate(record) for record in records], next_cursor=cursor,
@@ -85,5 +92,6 @@ async def remove_board_note(
     actor: Actor, db: DB, project_id: UUID | None = None,
 ):
     board = await DeclarativeHost(db).resolve(actor, workspace_id, installation_id, module_id, project_id, write=True)
+    require_module_type(board, "note-board")
     await ExtensionStorageService(db).remove(board.storage, board.collection, record_id)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

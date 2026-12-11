@@ -16,6 +16,8 @@ Revision `0015_extension_storage` adds installation-scoped storage credentials, 
 
 Revision `0016_host_storage` adds a server-selected context key to extension records and their pagination index. The original empty context remains the direct SDK partition. Workspace and project boards use separate values and still count toward the installation quota. Downgrade is blocked while hosted records exist.
 
+Revision `0017_app_availability` permits a verified installation to be disabled while retaining its artifact and consent. Disable and enable advance the revision and add events. PostgreSQL stores whiteboards in existing extension record partitions. Downgrade requires a pre-upgrade backup once availability history exists.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

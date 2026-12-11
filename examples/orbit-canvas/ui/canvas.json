@@ -1,10 +1,1 @@
-{
-  "hostVersion": 1,
-  "type": "note-board",
-  "collection": "notes",
-  "lanes": [
-    {"id": "ideas", "title": "Ideas"},
-    {"id": "in-progress", "title": "In progress"},
-    {"id": "decisions", "title": "Decisions"}
-  ]
-}
+{"hostVersion":1,"type":"whiteboard","collection":"whiteboards"}

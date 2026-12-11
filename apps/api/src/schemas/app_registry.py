@@ -101,6 +101,11 @@ class WorkspaceInstallationTransition(ReleaseTarget):
     approval: WorkspaceScopeConsent | None = None
 
 
+class WorkspaceInstallationAvailability(RegistryRequest):
+    expected_revision: Revision
+    enabled: Annotated[bool, Field(strict=True)]
+
+
 class WorkspaceInstallationRevoke(RegistryRequest):
     expected_revision: Revision
 
@@ -111,7 +116,7 @@ class WorkspaceInstallationResponse(RegistryResponse):
     app_id: UUID
     version_id: UUID
     artifact_digest: str | None
-    status: Literal["pending_verification", "active", "revoked"]
+    status: Literal["pending_verification", "active", "disabled", "revoked"]
     artifact_revoked: bool = False
     revision: int
     approved_scopes: list[Scope]
@@ -131,7 +136,7 @@ class WorkspaceInstallationEventResponse(RegistryResponse):
     version_id: UUID
     artifact_digest: str | None
     revision: int
-    action: Literal["install", "verify", "update", "rollback", "revoke"]
+    action: Literal["install", "verify", "update", "rollback", "disable", "enable", "revoke"]
     approved_scopes: list[Scope]
     actor_id: UUID | None
     fresh_consent: bool

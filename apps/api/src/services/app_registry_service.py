@@ -20,7 +20,7 @@ from src.models.app_registry import (
     WorkspaceAppOffer,
     WorkspaceInstallationEvent,
 )
-from src.models.extension_storage import ExtensionRecord
+from src.models.extension_storage import ExtensionCollection, ExtensionRecord
 from src.models.user import User
 from src.schemas.app_registry import (
     PublisherCreate,
@@ -312,7 +312,18 @@ class AppRegistryService:
             installation.approved_scopes = approved_scopes
             installation.consented_by = actor.id
             self._record_event(installation, actor, "install" if created is not None else "verify", fresh_consent=True)
+            await self._provision_collections(installation, release)
         return installation
+
+    async def _provision_collections(
+        self, installation: WorkspaceAppInstallation, release: RegistryAppVersion
+    ) -> None:
+        collections = ExtensionManifest.model_validate(release.manifest).storage.collections
+        if collections:
+            await self.db.execute(insert(ExtensionCollection).values([
+                {"workspace_id": installation.workspace_id, "installation_id": installation.id, "name": item.name}
+                for item in collections
+            ]).on_conflict_do_nothing(constraint="uq_extension_collection_name"))
 
     async def _locked_installation(
         self, actor: User, workspace_id: UUID, installation_id: UUID, expected_revision: int
@@ -395,6 +406,27 @@ class AppRegistryService:
         installation.approved_scopes = scopes
         installation.revision += 1
         self._record_event(installation, actor, action, fresh_consent=payload.approval is not None)
+        return installation
+
+    async def set_installation_enabled(
+        self, actor: User, workspace_id: UUID, installation_id: UUID, expected_revision: int, *, enabled: bool
+    ) -> WorkspaceAppInstallation:
+        installation = await self._locked_installation(actor, workspace_id, installation_id, expected_revision)
+        if installation.status not in {"active", "disabled"} or installation.artifact_digest is None:
+            raise HTTPException(status_code=409, detail="Only a verified installation can be enabled or disabled.")
+        if enabled:
+            artifact = await self.db.scalar(select(RegistryAppArtifact.id).where(
+                RegistryAppArtifact.version_id == installation.version_id,
+                RegistryAppArtifact.digest == installation.artifact_digest,
+                RegistryAppArtifact.revoked_at.is_(None),
+            ).with_for_update(read=True))
+            if artifact is None:
+                raise HTTPException(status_code=409, detail="The pinned artifact is no longer available.")
+        status = "active" if enabled else "disabled"
+        if installation.status != status:
+            installation.status = status
+            installation.revision += 1
+            self._record_event(installation, actor, "enable" if enabled else "disable")
         return installation
 
     async def revoke_installation(

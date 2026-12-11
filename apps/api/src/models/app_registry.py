@@ -125,7 +125,7 @@ class WorkspaceAppInstallation(Base, RegistryRecord):
         UniqueConstraint("workspace_id", "id", name="uq_workspace_installation_identity"),
         CheckConstraint(
             "(status = 'pending_verification' AND artifact_digest IS NULL) OR "
-            "(status = 'active' AND artifact_digest IS NOT NULL) OR status = 'revoked'",
+            "(status IN ('active', 'disabled') AND artifact_digest IS NOT NULL) OR status = 'revoked'",
             name="ck_registry_installation_status",
         ),
         CheckConstraint("revision >= 0", name="ck_registry_installation_revision"),

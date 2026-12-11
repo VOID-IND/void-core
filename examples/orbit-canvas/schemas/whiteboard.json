@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "required": ["title", "elements"],
+  "additionalProperties": false,
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 100},
+    "elements": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "required": ["kind", "x", "y", "x2", "y2", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["rectangle", "ellipse", "text", "line", "arrow"]},
+          "x": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "y": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "x2": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "y2": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "text": {"type": "string", "maxLength": 80}
+        }
+      }
+    }
+  }
+}

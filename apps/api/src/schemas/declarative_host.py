@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, TypeAdapter, model_validator
 
 from src.schemas.app_registry import RegistryRequest
 from src.schemas.extension_manifest import Slug, Title
@@ -27,12 +27,22 @@ class BoardModule(RegistryRequest):
         return self
 
 
-def board_module(document: dict) -> BoardModule | None:
+class WhiteboardModule(RegistryRequest):
+    hostVersion: Literal[1]
+    type: Literal["whiteboard"]
+    collection: Slug
+
+
+ModuleDescriptor = Annotated[BoardModule | WhiteboardModule, Field(discriminator="type")]
+descriptor_adapter = TypeAdapter(ModuleDescriptor)
+
+
+def board_module(document: dict) -> ModuleDescriptor | None:
     if "hostVersion" not in document:
         return None
     if type(document["hostVersion"]) is not int:
         raise ValueError("hostVersion must be an integer.")
-    return BoardModule.model_validate(document)
+    return descriptor_adapter.validate_python(document)
 
 
 class HostedModule(RegistryRequest):
@@ -41,6 +51,7 @@ class HostedModule(RegistryRequest):
     module_id: Slug
     title: Title
     lanes: list[BoardLane]
+    type: Literal["note-board", "whiteboard"]
     can_write: bool
 
 
@@ -53,3 +64,20 @@ class BoardNote(RegistryRequest):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     body: Annotated[str, StringConstraints(max_length=1000)] = ""
     lane: Slug
+
+
+Coordinate = Annotated[int, Field(strict=True, ge=0, le=1000)]
+
+
+class WhiteboardElement(RegistryRequest):
+    kind: Literal["rectangle", "ellipse", "text", "line", "arrow"]
+    x: Coordinate
+    y: Coordinate
+    x2: Coordinate
+    y2: Coordinate
+    text: Annotated[str, StringConstraints(max_length=80)]
+
+
+class Whiteboard(RegistryRequest):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    elements: Annotated[list[WhiteboardElement], Field(max_length=40)]

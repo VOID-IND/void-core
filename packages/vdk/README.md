@@ -23,6 +23,10 @@ node packages/vdk/bin/void-vdk.mjs install-local examples/orbit-canvas \
 
 The command uses `VOID_ACCESS_TOKEN` and prints the installation record. It creates or reuses the caller's publisher, publishes the manifest, uploads the package, offers the release, and records consent for the exact release and scopes.
 
+## Offer a release for installation in the local UI
+
+Use `offer-local` with the same arguments as `install-local`, except for the approval flag. It publishes and verifies the package and creates a workspace offer. The workspace manager reviews permissions and grants consent in **Apps → Install**. [Local Canvas walkthrough](../../examples/orbit-canvas/README.md)
+
 ## Use extension storage
 
 Pass a short-lived storage credential issued by a workspace manager. Keep it in process or client memory and obtain a new credential through the registry when it expires.

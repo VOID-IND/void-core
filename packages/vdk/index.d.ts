@@ -29,9 +29,19 @@ export interface HostedModule {
   version_id: string;
   module_id: string;
   title: string;
+  type: "note-board" | "whiteboard";
   lanes: { id: string; title: string }[];
   can_write: boolean;
 }
+export type WhiteboardElement = {
+  kind: "rectangle" | "ellipse" | "text" | "line" | "arrow";
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+  text: string;
+};
+export type Whiteboard = { title: string; elements: WhiteboardElement[] };
 export type BoardNote = { title: string; body: string; lane: string };
 export class VoidApiError extends Error {
   constructor(status: number, message: string);
@@ -48,5 +58,7 @@ export function createStorageClient(options: ClientOptions): {
 };
 export function createHostClient(options: ClientOptions): {
   modules(workspaceId: string, projectId?: string): Promise<HostedModule[]>;
+  whiteboards(workspaceId: string, installationId: string, moduleId: string, projectId?: string):
+    Pick<RecordClient<Whiteboard>, "list" | "create" | "replace"> & { get(id: string): Promise<RecordItem<Whiteboard>> };
   board(workspaceId: string, installationId: string, moduleId: string, projectId?: string): RecordClient<BoardNote>;
 };

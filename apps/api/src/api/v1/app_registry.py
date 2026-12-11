@@ -14,6 +14,7 @@ from src.schemas.app_registry import (
     ArtifactResponse,
     PublisherCreate,
     PublisherResponse,
+    WorkspaceInstallationAvailability,
     WorkspaceInstallationCreate,
     WorkspaceInstallationResponse,
     WorkspaceInstallationRevoke,
@@ -191,6 +192,20 @@ async def rollback_installation(
     actor: Actor, registry: Registry,
 ):
     installation = await registry.transition(actor, workspace_id, installation_id, payload, "rollback")
+    return ResponseEnvelope(data=WorkspaceInstallationResponse.model_validate(installation))
+
+
+@router.post(
+    "/workspaces/{workspace_id}/installations/{installation_id}/availability",
+    response_model=ResponseEnvelope[WorkspaceInstallationResponse],
+)
+async def set_installation_availability(
+    workspace_id: UUID, installation_id: UUID, payload: WorkspaceInstallationAvailability,
+    actor: Actor, registry: Registry,
+):
+    installation = await registry.set_installation_enabled(
+        actor, workspace_id, installation_id, payload.expected_revision, enabled=payload.enabled,
+    )
     return ResponseEnvelope(data=WorkspaceInstallationResponse.model_validate(installation))
 
 

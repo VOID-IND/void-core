@@ -1,23 +1,40 @@
 # ORBIT Canvas
 
-Canvas is the first reference app for VOID's declarative host. Its package contains one manifest, a Core-rendered board descriptor and a note schema. The board has Ideas, In progress and Decisions lanes. Workspace app pages and individual project boards keep separate notes.
+ORBIT Canvas is the independent `orbit.canvas` app. Release `0.2.0` contributes whiteboard views to the workspace and its projects. Its verified VDK package declares the view and collection schema. The local API stores boards in installation-scoped extension storage.
 
-## Local preview
+## Start the local demo
 
-After applying Alembic head to local PostgreSQL, start the API with `PRIVATE_APP_REGISTRY_ENABLED=true` and the web app with `NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED=true`. Set `NEXT_PUBLIC_API_URL` to the local API base URL including `/api/v1`.
-
-With `VOID_ACCESS_TOKEN` set to a verified local workspace manager's session token, install the example:
+Install the repository's web and Python dependencies first. The demo uses Node 20+, pnpm, a Python 3.12+ API virtualenv, and PostgreSQL 16+ client and server commands on your PATH.
 
 ```sh
-node packages/vdk/bin/void-vdk.mjs install-local examples/orbit-canvas \
-  http://127.0.0.1:8000/api/v1 WORKSPACE_ID --approve-manifest-scopes
+pnpm install --frozen-lockfile
+python3.12 -m venv apps/api/.venv
+apps/api/.venv/bin/pip install -r apps/api/requirements.txt
+bash examples/orbit-canvas/dev.sh
 ```
 
-Open **Apps** in the workspace sidebar to use ORBIT Canvas. Open **Canvas** in a project to use that project's board. Use a project you can edit for the write smoke test.
+The launcher starts PostgreSQL on port 55436, FastAPI on 8316, and Next.js on 3316. All bind to loopback. It creates a fresh temporary database, applies Alembic head, seeds a verified test owner and two workspaces, and uses `void-vdk offer-local` to stage the verified release in both catalogs. Keep this terminal running while using the demo. The next launch starts with fresh workspaces.
+
+Open [local VOID](http://127.0.0.1:3316/login). Sign in as `canvas-owner@example.com` with password `void-local-canvas`.
+
+1. Select **Canvas Lab A** in the workspace switcher. Open **Apps → Install** on the ORBIT Canvas card. Review **projects:read**, **storage:read**, and **storage:write**, and choose **Approve and install**.
+2. Open **ORBIT Canvas** in the workspace sidebar. Select **New whiteboard** and enter a title.
+3. Pick **Rectangle**, **Ellipse**, **Line**, or **Arrow** and drag on the board. For **Text**, enter the text and click its destination. **Place at center** is available from the keyboard. Choose **Save whiteboard**, then **Close whiteboard**. Select **Open** next to the title to reload it.
+4. Switch to **Canvas Lab B** and install there through **Apps**. Its board list starts empty. Boards created in each workspace stay in that workspace. A project's **Canvas** view also has its own storage partition.
+5. In **Canvas Lab A → Apps**, choose **Disable** and observe the sidebar entry disappear. Open **Projects** to use Core. Return to **Apps → Enable** and reopen the saved board. **Uninstall → Uninstall app** revokes the installation permanently. Its records are retained and inaccessible through the app. Workspace B and Core continue to work.
+
+Each board holds up to 40 elements and is subject to the extension storage record limit of 16 KiB. This local release uses a fresh storage contract. The registry continues to block changing the storage contract of an installation with existing records.
+
+## Run the browser test
+
+Start a fresh demo first. In another terminal, from the repository root, use an installed Google Chrome and a temporary Playwright driver:
 
 ```sh
-node examples/orbit-canvas/smoke.mjs \
-  http://127.0.0.1:8000/api/v1 WORKSPACE_ID PROJECT_ID INSTALLATION_ID
+orbit_test_tools=$(mktemp -d)
+npm install --prefix "$orbit_test_tools" playwright-core@1.66.0
+VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs" \
+  VOID_CANVAS_SCREENSHOTS=/tmp/void-canvas-screens \
+  node examples/orbit-canvas/smoke.mjs
 ```
 
-The smoke test creates one workspace note, one project note and one direct VDK storage record, verifies that they stay in their own partitions, moves the project note and cleans up its records and storage credential.
+The browser test signs in through the UI, approves both installations, draws and reopens real records, attempts a cross-workspace read, and exercises disable, enable and uninstall. It also creates and reopens the Core projects list during the lifecycle. A successful run leaves the test installations in their final states.

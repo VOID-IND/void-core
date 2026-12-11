@@ -9,7 +9,7 @@ from zlib import error as CompressionError
 
 from pydantic import ValidationError
 
-from src.schemas.declarative_host import BoardModule, board_module
+from src.schemas.declarative_host import ModuleDescriptor, board_module
 from src.schemas.extension_manifest import parse_extension_manifest
 from src.services.extension_storage_schema import canonical_json, collection_validator, json_object
 
@@ -36,7 +36,7 @@ def load_collection_schemas(payload: bytes, paths: set[str]) -> dict[str, bytes]
     return schemas
 
 
-def read_board_modules(payload: bytes, paths: set[str]) -> dict[str, BoardModule]:
+def read_board_modules(payload: bytes, paths: set[str]) -> dict[str, ModuleDescriptor]:
     modules = {}
     try:
         with ZipFile(BytesIO(payload)) as archive:
