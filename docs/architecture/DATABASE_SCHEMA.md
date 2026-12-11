@@ -18,6 +18,8 @@ Revision `0016_host_storage` adds a server-selected context key to extension rec
 
 Revision `0017_app_availability` permits a verified installation to be disabled while retaining its artifact and consent. Disable and enable advance the revision and add events. PostgreSQL stores whiteboards in existing extension record partitions. Downgrade requires a pre-upgrade backup once availability history exists.
 
+Revision `0018_private_marketplace` adds workspace-specific submissions with a composite foreign key to the verified artifact digest. Approval records the reviewer and creates a workspace offer transactionally. Downgrade is limited to empty marketplace review history.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

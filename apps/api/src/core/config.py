@@ -1,4 +1,4 @@
-from pydantic import field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 from urllib.parse import urlsplit
@@ -11,6 +11,16 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     PRIVATE_APP_REGISTRY_ENABLED: bool = False
     SANDBOXED_EXTENSION_UI_ENABLED: bool = False
+    PRIVATE_MARKETPLACE_ENABLED: bool = False
+    MARKETPLACE_GITHUB_REPOSITORIES: dict[str, str] = Field(default_factory=dict)
+    MARKETPLACE_GITHUB_TOKEN: SecretStr | None = None
+
+    @property
+    def marketplace_available(self) -> bool:
+        if not self.PRIVATE_MARKETPLACE_ENABLED or self.ENVIRONMENT != "development":
+            return False
+        origin = urlsplit(self.FRONTEND_ORIGIN)
+        return origin.scheme in {"http", "https"} and origin.hostname in {"127.0.0.1", "::1", "localhost"}
 
     @property
     def sandbox_ui_available(self) -> bool:

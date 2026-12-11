@@ -54,3 +54,21 @@ VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs
   VOID_SANDBOX_SCREENSHOTS=/tmp/void-sandbox-screens \
   node apps/web/scripts/test-sandbox-ui.mjs
 ```
+
+## Optional private marketplace demo
+
+```sh
+VOID_MARKETPLACE_DEMO=1 bash examples/orbit-canvas/dev.sh
+```
+
+The loopback launcher uses a verified publisher account and a synthetic GitHub source repository to submit a test release to **Canvas Lab A**. Sign in as `canvas-owner@example.com` with `void-local-canvas`. Go to **Apps → Marketplace reviews → Review**, check the commit, digest and permissions, and choose **Approve**. The release now appears in **Catalog → Install** and requires its own scope approval. Choose **Reject** with a note in a fresh demo to record a rejection. Canvas Lab B has its own empty marketplace.
+
+To run the browser test against a fresh marketplace demo:
+
+```sh
+orbit_test_tools=$(mktemp -d)
+npm install --prefix "$orbit_test_tools" playwright-core@1.66.0
+VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs" \
+  VOID_MARKETPLACE_SCREENSHOTS=/tmp/void-marketplace-screens \
+  node apps/web/scripts/test-marketplace.mjs
+```

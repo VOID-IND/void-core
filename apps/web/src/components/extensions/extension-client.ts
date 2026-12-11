@@ -13,6 +13,7 @@ const options = {
 export const extensionHostEnabled = process.env.NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED === "true";
 const loopbackApi = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(API_BASE_URL).hostname);
 export const localCatalogEnabled = process.env.NEXT_PUBLIC_LOCAL_APP_CATALOG_ENABLED === "true" && loopbackApi;
+export const privateMarketplaceEnabled = process.env.NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED === "true" && loopbackApi;
 export const sandboxUiEnabled = process.env.NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED === "true" && loopbackApi;
 
 export const host = createHostClient(options);

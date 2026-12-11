@@ -115,3 +115,16 @@ Publishing and offering use the existing private registry. Consent is bound to t
 Disable, enable, update, rollback and uninstall invalidate the old revision. Publisher artifact revocation independently denies source and storage. A mounted tab rechecks access every four seconds while available, subject to browser timer scheduling, and detaches on failure. [Sandbox architecture and limits](../decisions/0014-sandbox-worker-ui.md)
 
 Start the isolated demo with `VOID_SANDBOX_DEMO=1 bash examples/orbit-canvas/dev.sh`. Sign in at [local VOID](http://127.0.0.1:3316/login) with `canvas-owner@example.com` and `void-local-canvas`. Choose **Apps → Sandbox Notes → Install → Approve and install**, then open **Sandbox Notes** from the sidebar. The fixture is available separately in Canvas Lab A and B. Click **Check browser isolation** to exercise the worker's browser restrictions. [Local launcher and Chrome instructions](../../examples/orbit-canvas/README.md)
+
+## Private marketplace development preview
+
+An operator configures `MARKETPLACE_GITHUB_REPOSITORIES` as a JSON mapping from each app ID to its dedicated GitHub `owner/repo`. For example, `{"orbit.canvas":"VOID-IND/orbit-canvas"}` describes how a standalone repository would be registered. Use the actual repository created by the publisher. The API uses `MARKETPLACE_GITHUB_TOKEN` if needed for a private repository. Use read-only Contents access scoped to the approved repositories. The preview requires `PRIVATE_APP_REGISTRY_ENABLED=true`, `PRIVATE_MARKETPLACE_ENABLED=true`, a development environment and a loopback frontend origin. The reviewer UI also uses `NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED=true`, `NEXT_PUBLIC_LOCAL_APP_CATALOG_ENABLED=true`, `NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=true`, and a loopback API URL.
+
+With a verified publisher access token in `VOID_ACCESS_TOKEN`, run the following from VOID Core after checking out the desired commit of the separate app repository. Place the manifest at the repository root and commit the declared UI and schema files with it.
+
+```sh
+node packages/vdk/bin/void-vdk.mjs submit-local /path/to/app http://127.0.0.1:8316/api/v1 \
+  WORKSPACE_UUID OWNER/REPO FULL_LOWERCASE_COMMIT_SHA
+```
+
+The VDK registers the release, uploads its package and submits the artifact digest, repository and commit. Under `/api/v1/marketplace/workspaces/{workspace_id}/submissions`, POST creates or replays a submission, GET lists records the caller can see by status and cursor, and POST `/{submission_id}/review` requires the exact artifact digest and an approved or rejected decision. Rejection requires a note. A verified manager reviews the digest, requested scopes and pinned source in **Apps → Marketplace reviews**. Approved releases become workspace offers, followed by the existing install consent. [Marketplace ADR](../decisions/0015-private-marketplace-review.md) · [Local demo](../../examples/orbit-canvas/README.md)

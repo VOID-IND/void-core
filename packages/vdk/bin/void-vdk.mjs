@@ -50,7 +50,7 @@ function post(data) {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) };
 }
 
-async function stageLocal(directory, baseUrl, workspaceId, install) {
+async function stageLocal(directory, baseUrl, workspaceId, { install, repository, commitSha } = {}) {
   const parsed = new URL(baseUrl);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || !uuidPattern.test(workspaceId)) {
     throw new Error("Local staging requires a loopback API URL and a workspace UUID.");
@@ -73,6 +73,13 @@ async function stageLocal(directory, baseUrl, workspaceId, install) {
   await request(`${versions}/${release.id}/artifact`, {
     method: "PUT", headers: { "Content-Type": "application/zip", "X-Artifact-SHA256": digest }, body: artifact,
   });
+  if (repository) {
+    const result = await request(`/marketplace/workspaces/${workspaceId}/submissions`, post({
+      publisher_id: publisher.id, version_id: release.id, artifact_digest: digest, repository, commit_sha: commitSha,
+    }));
+    process.stdout.write(JSON.stringify(result) + "\n");
+    return;
+  }
   await request(`${versions}/${release.id}/offers`, post({ workspace_id: workspaceId }));
   if (!install) {
     process.stdout.write(JSON.stringify({ workspace_id: workspaceId, app: manifest.id, version: release.version }) + "\n");
@@ -85,22 +92,30 @@ async function stageLocal(directory, baseUrl, workspaceId, install) {
   process.stdout.write(JSON.stringify(result) + "\n");
 }
 
-async function main([command, directory, target, workspaceId, approval]) {
+async function main([command, directory, target, workspaceId, option, commitSha, extra]) {
   if (command === "pack" && directory && target && !workspaceId) {
     const { artifact } = await packageDirectory(directory);
     await writeFile(target, artifact, { flag: "wx" });
     return;
   }
-  if (command === "install-local" && directory && target && workspaceId && approval === "--approve-manifest-scopes") {
-    await stageLocal(directory, target, workspaceId, true);
+  if (command === "install-local" && directory && target && workspaceId && option === "--approve-manifest-scopes" && !commitSha) {
+    await stageLocal(directory, target, workspaceId, { install: true });
     return;
   }
-  if (command === "offer-local" && directory && target && workspaceId && !approval) {
-    await stageLocal(directory, target, workspaceId, false);
+  if (command === "offer-local" && directory && target && workspaceId && !option) {
+    await stageLocal(directory, target, workspaceId);
+    return;
+  }
+  if (command === "submit-local" && directory && target && workspaceId && option && commitSha && !extra) {
+    if (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9_.-]{0,99}$/i.test(option) || !/^[a-f0-9]{40}$/.test(commitSha)) {
+      throw new Error("Supply a GitHub owner/repository and a full lowercase commit SHA.");
+    }
+    await stageLocal(directory, target, workspaceId, { repository: option, commitSha });
     return;
   }
   throw new Error(
     "Usage: void-vdk pack <app-directory> <output.voidapp>\n" +
+    "       void-vdk submit-local <app-directory> <loopback-api-url> <workspace-id> <owner/repo> <commit-sha>\n" +
     "       void-vdk offer-local <app-directory> <loopback-api-url> <workspace-id>\n" +
     "       void-vdk install-local <app-directory> <loopback-api-url> <workspace-id> --approve-manifest-scopes",
   );

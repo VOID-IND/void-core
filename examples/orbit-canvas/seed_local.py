@@ -9,6 +9,7 @@ from src.core.config import settings
 from src.core.database import async_session_maker, engine
 from src.core.security import hash_password
 from src.models.user import AuthIdentity, User
+from src.models.workspace import WorkspaceMembership
 from src.services.auth_service import AuthService
 from src.services.workspace_service import WorkspaceService
 
@@ -36,9 +37,19 @@ async def seed() -> None:
         workspaces = WorkspaceService(db)
         first = await workspaces.create_workspace(user.id, "Canvas Lab A", "canvas-lab-a")
         second = await workspaces.create_workspace(user.id, "Canvas Lab B", "canvas-lab-b")
+        publisher_email = EMAIL
+        if settings.marketplace_available:
+            publisher_email = "marketplace-publisher@example.com"
+            publisher = User(email=publisher_email, display_name="Marketplace publisher", is_email_verified=True)
+            db.add(publisher)
+            await db.flush()
+            db.add_all([
+                AuthIdentity(user_id=publisher.id, provider="email_password", provider_user_id=publisher_email,
+                             password_hash=hash_password(PASSWORD)),
+                WorkspaceMembership(workspace_id=first.id, user_id=publisher.id, role="member"),
+            ])
         await db.flush()
-
-        session = await AuthService(db).authenticate_user(EMAIL, PASSWORD)
+        session = await AuthService(db).authenticate_user(publisher_email, PASSWORD)
         await db.commit()
         print(first.id, second.id, session.access_token)
 

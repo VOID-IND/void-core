@@ -150,23 +150,28 @@ class AppRegistryService:
         await self._owned_publisher(actor, publisher_id)
         await self.auth.assert_capability(actor, workspace_id, "workspace.read")
         release = await self._publisher_release(publisher_id, version_id)
+        if settings.marketplace_available:
+            raise HTTPException(status_code=409, detail="New offers require marketplace approval.")
+        offer = await self.record_offer(workspace_id, version_id, actor.id)
+        artifact = await self.db.scalar(
+            select(RegistryAppArtifact).where(RegistryAppArtifact.version_id == release.id)
+        )
+        return offer, release, artifact
 
+    async def record_offer(self, workspace_id: UUID, version_id: UUID, offered_by: UUID) -> WorkspaceAppOffer:
+        """Create the offer after the calling workflow has authorized it."""
         await self.db.execute(
             insert(WorkspaceAppOffer)
-            .values(workspace_id=workspace_id, version_id=version_id, offered_by=actor.id)
+            .values(workspace_id=workspace_id, version_id=version_id, offered_by=offered_by)
             .on_conflict_do_nothing(constraint="uq_workspace_app_offer_release")
         )
-        offer = (
+        return (
             await self.db.scalars(
                 select(WorkspaceAppOffer).where(
                     WorkspaceAppOffer.workspace_id == workspace_id, WorkspaceAppOffer.version_id == version_id
                 )
             )
         ).one()
-        artifact = await self.db.scalar(
-            select(RegistryAppArtifact).where(RegistryAppArtifact.version_id == release.id)
-        )
-        return offer, release, artifact
 
     async def admit_artifact(
         self, actor: User, publisher_id: UUID, version_id: UUID, raw: bytes,

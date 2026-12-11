@@ -47,9 +47,20 @@ if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
   node apps/api/tests/fixtures/sandbox-panel/stage.mjs "$demo/sandbox-panel"
 fi
 
+export PRIVATE_MARKETPLACE_ENABLED=false NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=false
+export MARKETPLACE_GITHUB_TOKEN= MARKETPLACE_GITHUB_REPOSITORIES='{}'
+api_dir=apps/api
+api_app=src.main:app
+if [[ "${VOID_MARKETPLACE_DEMO:-0}" == 1 ]]; then
+  export PRIVATE_MARKETPLACE_ENABLED=true NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=true
+  export MARKETPLACE_GITHUB_REPOSITORIES='{"orbit.canvas":"void-ind/marketplace-demo-source"}'
+  api_dir=apps/api/tests/fixtures
+  api_app=marketplace_demo:app
+fi
+
 (cd apps/api && .venv/bin/alembic upgrade head)
 read -r workspace_a workspace_b seed_token <<< "$(PYTHONPATH=apps/api apps/api/.venv/bin/python examples/orbit-canvas/seed_local.py)"
-apps/api/.venv/bin/uvicorn --app-dir apps/api src.main:app --host 127.0.0.1 --port "$api_port" > "$demo/api.log" 2>&1 &
+PYTHONPATH=apps/api apps/api/.venv/bin/uvicorn --app-dir "$api_dir" "$api_app" --host 127.0.0.1 --port "$api_port" > "$demo/api.log" 2>&1 &
 api_pid=$!
 
 for attempt in $(seq 1 60); do
@@ -60,14 +71,20 @@ for attempt in $(seq 1 60); do
   fi
   sleep 1
 done
-for workspace in "$workspace_a" "$workspace_b"; do
-  VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
-    examples/orbit-canvas "$NEXT_PUBLIC_API_URL" "$workspace"
-  if [[ "$SANDBOXED_EXTENSION_UI_ENABLED" == true ]]; then
+if [[ "$PRIVATE_MARKETPLACE_ENABLED" == true ]]; then
+  VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs submit-local \
+    apps/api/tests/fixtures/note-board "$NEXT_PUBLIC_API_URL" "$workspace_a" \
+    void-ind/marketplace-demo-source 1111111111111111111111111111111111111111
+else
+  for workspace in "$workspace_a" "$workspace_b"; do
     VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
-      "$demo/sandbox-panel" "$NEXT_PUBLIC_API_URL" "$workspace"
-  fi
-done
+      examples/orbit-canvas "$NEXT_PUBLIC_API_URL" "$workspace"
+    if [[ "$SANDBOXED_EXTENSION_UI_ENABLED" == true ]]; then
+      VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
+        "$demo/sandbox-panel" "$NEXT_PUBLIC_API_URL" "$workspace"
+    fi
+  done
+fi
 
 printf '\nOpen %s/login\nLocal login: canvas-owner@example.com / void-local-canvas\nLogs: %s\n\n' "$NEXT_PUBLIC_APP_URL" "$demo"
 (cd apps/web && exec node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port "$web_port") > "$demo/web.log" 2>&1 &

@@ -27,6 +27,10 @@ The command uses `VOID_ACCESS_TOKEN` and prints the installation record. It crea
 
 Use `offer-local` with the same arguments as `install-local`, except for the approval flag. It publishes and verifies the package and creates a workspace offer. The workspace manager reviews permissions and grants consent in **Apps → Install**. [Local Canvas walkthrough](../../examples/orbit-canvas/README.md)
 
+## Submit a GitHub release for private review
+
+Use `submit-local <app-directory> <loopback-api-url> <workspace-id> <owner/repo> <commit-sha>`. Set `VOID_ACCESS_TOKEN` to the local verified publisher's session token. Checkout the full commit of the approved standalone repository. VOID compares the resulting package with the GitHub source bytes. A different workspace manager reviews the submission in **Apps → Marketplace reviews**. [Private marketplace guide](../../docs/architecture/EXTENSION_ARCHITECTURE.md#private-marketplace-development-preview)
+
 ## Use extension storage
 
 Pass a short-lived storage credential issued by a workspace manager. Keep it in process or client memory and obtain a new credential through the registry when it expires.

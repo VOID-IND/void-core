@@ -1,0 +1,39 @@
+"""Workspace-scoped review and source evidence for a verified registry release."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.models.app_registry import RegistryRecord
+from src.models.base import Base
+
+
+class MarketplaceSubmission(Base, RegistryRecord):
+    __tablename__ = "marketplace_submissions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["version_id", "artifact_digest"], ["registry_app_artifacts.version_id", "registry_app_artifacts.digest"],
+            name="fk_marketplace_verified_artifact", ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "version_id", name="uq_marketplace_workspace_version"),
+        Index("ix_marketplace_workspace_status_id", "workspace_id", "status", "id"),
+        CheckConstraint(
+            "(status = 'pending' AND reviewed_at IS NULL AND reviewed_by IS NULL AND review_note IS NULL) OR "
+            "(status IN ('approved', 'rejected') AND reviewed_at IS NOT NULL)",
+            name="ck_marketplace_review_state",
+        ),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    version_id: Mapped[UUID] = mapped_column(nullable=False)
+    artifact_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    repository_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    repository: Mapped[str] = mapped_column(String(140), nullable=False)
+    commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    submitted_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(8), nullable=False, server_default="pending")
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(String(1000))

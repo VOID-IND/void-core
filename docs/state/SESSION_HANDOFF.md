@@ -1,5 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local private marketplace · 2026-12-11
+
+- Revision `0018_private_marketplace` stores GitHub repository identity, commit SHA, artifact digest and workspace-scoped review decisions. The VDK submits under the publisher's account. A separate verified workspace manager can approve an offer, followed by the existing install consent.
+- Run `VOID_MARKETPLACE_DEMO=1 bash examples/orbit-canvas/dev.sh`. This starts disposable loopback services with distinct local publisher and reviewer accounts and a synthetic GitHub source. Review through **Apps → Marketplace reviews**. See the [demo and Chrome instructions](../../examples/orbit-canvas/README.md).
+- PostgreSQL upgrade, empty-state downgrade and re-upgrade were verified. Alembic found no schema drift. All 97 API tests and five VDK tests passed. Chrome verified that a local workspace manager could approve a release and separately consent to install it, and that the second workspace could not discover the submission.
+- Actual GitHub repositories use the operator-managed app-to-repository mapping and an optional read-only GitHub token. The automated tests use a GitHub API fixture. Private publisher onboarding and hosted build infrastructure remain on the roadmap. [Marketplace ADR](../decisions/0015-private-marketplace-review.md)
+
+
 ## Local sandbox worker UI · 2026-12-11
 
 - Run `VOID_SANDBOX_DEMO=1 bash examples/orbit-canvas/dev.sh` and install **Sandbox Notes** through the local **Apps** catalog. The fixture stages in both isolated local workspaces. Use the [browser test instructions](../../examples/orbit-canvas/README.md) on a fresh demo.
