@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceItem } from "@/components/providers/workspace-provider";
-import { extensionRequest } from "./extension-client";
+import { extensionRequest, githubBuildsEnabled } from "./extension-client";
 
 type Publisher = { id: string; name: string; slug: string; namespace: string };
 type RepoLink = { id: string; app_key: string; repository: string };
@@ -14,6 +14,8 @@ type Submission = {
   commit_sha: string;
   status: "pending" | "approved" | "rejected";
   review_note: string | null;
+  artifact_digest: string;
+  build: { tree_sha: string; runner: string } | null;
   version: { version: string; manifest: { name: string } };
 };
 
@@ -46,6 +48,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
 }) {
   const [repositoryId, setRepositoryId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const client = useQueryClient();
@@ -106,26 +109,32 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
     if (!selected) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const build = githubBuildsEnabled && submitter?.getAttribute("value") === "build";
     const packageFile = values.get("package");
-    if (!(packageFile instanceof File) || packageFile.size === 0 || packageFile.size > 512 * 1024) {
+    if (!build && (!(packageFile instanceof File) || packageFile.size === 0 || packageFile.size > 512 * 1024)) {
       setFeedback("");
       setError("Select a .voidapp package of up to 512 KiB.");
       return;
     }
+    setBuilding(build);
     void act(async () => {
-      const params = new URLSearchParams({
+      const params = {
         workspace_id: workspace.id, commit_sha: String(values.get("commit_sha")).trim().toLowerCase(),
-      });
-      const result = await extensionRequest<Submission>(`${base}/repositories/${selected.id}/submissions?${params}`, {
-        method: "POST", headers: { "Content-Type": "application/zip" }, body: packageFile,
-      });
+      };
+      const path = `${base}/repositories/${selected.id}`;
+      const result = build
+        ? await extensionRequest<Submission>(`${path}/builds`, post(params))
+        : await extensionRequest<Submission>(`${path}/submissions?${new URLSearchParams(params)}`, {
+          method: "POST", headers: { "Content-Type": "application/zip" }, body: packageFile,
+        });
       await Promise.all([
         client.invalidateQueries({ queryKey: releasesKey }),
         client.invalidateQueries({ queryKey: ["marketplace-submissions", workspace.id] }),
       ]);
       setFeedback(`${result.version.manifest.name} ${result.version.version} · ${statusLabel[result.status]}`);
       form.reset();
-    });
+    }).finally(() => setBuilding(false));
   }
 
   return (
@@ -171,10 +180,16 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
                 <input className={field} name="commit_sha" required minLength={40} maxLength={40}
                   pattern="[0-9a-fA-F]{40}" spellCheck={false} />
               </label>
+              {githubBuildsEnabled && (
+                <Button size="sm" type="submit" value="build" disabled={busy}>
+                  {building ? "Building…" : "Build and submit"}
+                </Button>
+              )}
               <label className="block text-sm text-text-secondary">Release package
-                <input className={field} name="package" type="file" accept=".voidapp,application/zip" required />
+                <input className={field} name="package" type="file" accept=".voidapp,application/zip" required={!githubBuildsEnabled} />
               </label>
-              <Button size="sm" type="submit" disabled={busy}>Submit for review</Button>
+              <Button size="sm" type="submit" value="upload" variant={githubBuildsEnabled ? "secondary" : "primary"}
+                disabled={busy}>{githubBuildsEnabled ? "Upload and submit" : "Submit for review"}</Button>
             </form>
           )}
         </section>
@@ -197,6 +212,9 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
                   <p className="break-words font-medium">{item.version.manifest.name} {item.version.version}</p>
                   <a className="break-all text-xs text-text-secondary underline underline-offset-4" target="_blank" rel="noreferrer"
                     href={`https://github.com/${item.repository}/tree/${item.commit_sha}`}>{item.repository} · {item.commit_sha.slice(0, 12)}</a>
+                  {item.build && <p className="break-all text-xs text-text-secondary">
+                    {item.build.runner} · Artifact <code>{item.artifact_digest}</code>
+                  </p>}
                   {item.review_note && <p className="break-words text-text-secondary">{item.review_note}</p>}
                 </div>
                 <p className="text-text-primary">{statusLabel[item.status]}</p>

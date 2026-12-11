@@ -1,5 +1,11 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local GitHub builds · 2026-12-12
+
+- Run `VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh` for disposable loopback services, publisher and reviewer accounts, and a synthetic GitHub repository. Use **Build and submit** on the linked repository's full commit SHA. Review in **Apps → Marketplace reviews**. [Manual and Chrome walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)
+- The local API suite passed 103 tests, including source restrictions, artifact verification, replay and independent review. Five VDK tests passed. Revision `0020_github_build_provenance` passed local migration and drift checks. Chrome verified publisher onboarding, the linked commit build, matching review evidence and persisted approval. The portal and review dialog were inspected at 375px and 1440px.
+- The runner packages declared VDK files in a fresh permission-restricted process. Hosted jobs and arbitrary repository build commands remain future work. [Build ADR](../decisions/0017-local-github-vdk-builds.md)
+
 ## Local developer portal · 2026-12-11
 
 - Revision `0019_developer_portal` adds publisher-owned repository links pinned to a numeric GitHub identity. Use **Developer portal** to create a verified publisher, link an operator-approved separate repository and submit a VDK package for the selected workspace. **Release history** shows the independent review result and note.

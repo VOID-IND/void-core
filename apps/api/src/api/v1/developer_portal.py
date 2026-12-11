@@ -12,7 +12,7 @@ from src.api.v1.marketplace import Actor, github_source, require_local_marketpla
 from src.core.config import settings
 from src.core.database import get_db
 from src.schemas.common import ResponseEnvelope
-from src.schemas.developer_portal import RepositoryLinkCreate, RepositoryLinkResponse
+from src.schemas.developer_portal import BuildReleaseRequest, RepositoryLinkCreate, RepositoryLinkResponse
 from src.schemas.marketplace import CommitSha, SubmissionResponse
 from src.services.app_artifact import MAX_ARTIFACT_BYTES
 from src.services.developer_portal import DeveloperPortal
@@ -85,3 +85,22 @@ async def list_publisher_submissions(
 ):
     rows = await portal.marketplace.list_publisher(actor, publisher_id, workspace_id, before, limit)
     return ResponseEnvelope(data=[submission_response(submission, release) for submission, release in rows])
+
+
+def require_github_builds() -> None:
+    if not settings.GITHUB_BUILDS_ENABLED:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@router.post(
+    f"{REPOSITORIES}/{{link_id}}/builds",
+    response_model=ResponseEnvelope[SubmissionResponse], status_code=201,
+    dependencies=[Depends(require_github_builds)],
+)
+async def build_release(
+    publisher_id: UUID, link_id: UUID, payload: BuildReleaseRequest, actor: Actor, portal: Portal,
+):
+    submission, release = await portal.build_release(
+        actor, publisher_id, link_id, payload.workspace_id, payload.commit_sha, PLATFORM_API_VERSION,
+    )
+    return ResponseEnvelope(data=submission_response(submission, release))

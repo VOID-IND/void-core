@@ -20,3 +20,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0014](0014-sandbox-worker-ui.md) | Local Sandbox Worker UI | `Accepted` | 2026-12-11 | Opaque-origin frame, CSP-restricted worker and revision-bound storage bridge. |
 | [ADR-0015](0015-private-marketplace-review.md) | Private Marketplace Source Review | `Accepted` | 2026-12-11 | Repository and commit verification, independent workspace review and atomic offers. |
 | [ADR-0016](0016-developer-portal-repository-links.md) | Developer Portal Repository Links | `Accepted` | 2026-12-11 | Publisher ownership, numeric GitHub repository identity and atomic upload-to-review. |
+| [ADR-0017](0017-local-github-vdk-builds.md) | Local GitHub VDK Builds | `Accepted` | 2026-12-12 | Pinned source builds, isolated data packaging and commit-to-artifact provenance. |

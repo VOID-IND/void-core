@@ -22,6 +22,8 @@ Revision `0018_private_marketplace` adds workspace-specific submissions with a c
 
 Revision `0019_developer_portal` adds `publisher_repositories`. Each link pins a verified GitHub numeric identity to a unique registry app ID and an owning publisher. Downgrade requires empty link history.
 
+Revision `0020_github_build_provenance` adds `build_tree_sha` and `build_runner` to `marketplace_submissions`. Both fields are populated for a local build, alongside the existing repository ID, commit SHA and artifact digest. Existing uploads retain null build fields. Downgrade requires an empty build history.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

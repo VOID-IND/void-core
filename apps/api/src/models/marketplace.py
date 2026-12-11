@@ -20,6 +20,11 @@ class MarketplaceSubmission(Base, RegistryRecord):
         UniqueConstraint("workspace_id", "version_id", name="uq_marketplace_workspace_version"),
         Index("ix_marketplace_workspace_status_id", "workspace_id", "status", "id"),
         CheckConstraint(
+            "(build_tree_sha IS NULL AND build_runner IS NULL) OR "
+            "(build_tree_sha IS NOT NULL AND build_tree_sha ~ '^[a-f0-9]{40}$' AND build_runner IS NOT NULL)",
+            name="ck_marketplace_build_provenance",
+        ),
+        CheckConstraint(
             "(status = 'pending' AND reviewed_at IS NULL AND reviewed_by IS NULL AND review_note IS NULL) OR "
             "(status IN ('approved', 'rejected') AND reviewed_at IS NOT NULL)",
             name="ck_marketplace_review_state",
@@ -32,6 +37,8 @@ class MarketplaceSubmission(Base, RegistryRecord):
     repository_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     repository: Mapped[str] = mapped_column(String(140), nullable=False)
     commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    build_tree_sha: Mapped[str | None] = mapped_column(String(40))
+    build_runner: Mapped[str | None] = mapped_column(String(40))
     submitted_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(String(8), nullable=False, server_default="pending")
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

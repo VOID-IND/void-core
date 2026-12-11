@@ -6,7 +6,8 @@ const { chromium } = await import(process.env.VOID_PLAYWRIGHT_MODULE ?? "playwri
 const web = new URL(process.env.VOID_CANVAS_WEB_URL ?? "http://127.0.0.1:3316");
 assert.equal(web.hostname, "127.0.0.1", "Run only against the local developer portal demo.");
 const packagePath = process.env.VOID_DEVELOPER_PACKAGE;
-assert.ok(packagePath, "Set VOID_DEVELOPER_PACKAGE to the fixture path printed by the demo.");
+const build = process.env.VOID_DEVELOPER_TEST_BUILD === "1";
+assert.ok(build || packagePath, "Set VOID_DEVELOPER_PACKAGE to the fixture path printed by the demo.");
 const screenshots = process.env.VOID_DEVELOPER_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 
@@ -47,16 +48,32 @@ try {
   await publisher.getByRole("region", { name: "GitHub repositories" })
     .getByRole("link", { name: "void-ind/marketplace-demo-source" }).waitFor();
 
-  await publisher.getByLabel("Commit SHA").fill("1".repeat(40));
-  await publisher.getByLabel("Release package").setInputFiles(packagePath);
-  await button(publisher, "Submit for review").click();
+  const commit = "1".repeat(40);
+  await publisher.getByLabel("Commit SHA").fill(commit);
+  let provenance;
+  if (build) {
+    const [response] = await Promise.all([
+      publisher.waitForResponse(response => response.url().endsWith("/builds") && response.request().method() === "POST"),
+      button(publisher, "Build and submit").click(),
+    ]);
+    assert.equal(response.status(), 201, await response.text());
+    ({ data: provenance } = await response.json());
+    assert.equal(provenance.commit_sha, commit);
+    assert.deepEqual(provenance.build, { tree_sha: "2".repeat(40), runner: "void-vdk-pack-v1" });
+    assert.match(provenance.artifact_digest, /^[a-f0-9]{64}$/);
+  } else {
+    await publisher.getByLabel("Release package").setInputFiles(packagePath);
+    await button(publisher, "Submit for review").click();
+  }
   const history = publisher.getByRole("region", { name: "Release history" });
   await history.getByText("Pending review", { exact: true }).waitFor();
+  if (provenance) await history.getByText(provenance.artifact_digest, { exact: true }).waitFor();
   await shot(publisher, "portal-desktop");
   await publisher.setViewportSize({ width: 375, height: 812 });
   await button(publisher, "Toggle sidebar").click();
   await publisher.waitForFunction(() => document.querySelector("aside")?.getBoundingClientRect().right <= 0);
   assert.ok(await publisher.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (build) await button(publisher, "Build and submit").scrollIntoViewIfNeeded();
   await shot(publisher, "portal-mobile");
   await publisher.setViewportSize({ width: 1440, height: 900 });
 
@@ -65,6 +82,15 @@ try {
   const reviews = reviewer.getByRole("region", { name: "Marketplace reviews" });
   await reviews.getByRole("button", { name: "Review", exact: true }).click();
   const dialog = reviewer.getByRole("dialog", { name: "Review ORBIT Canvas" });
+  if (provenance) {
+    await dialog.getByText(provenance.artifact_digest, { exact: true }).waitFor();
+    await dialog.getByText(provenance.build.tree_sha, { exact: true }).waitFor();
+    await shot(reviewer, "review-build");
+    await reviewer.setViewportSize({ width: 375, height: 812 });
+    assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth));
+    await shot(reviewer, "review-build-mobile");
+    await reviewer.setViewportSize({ width: 1440, height: 900 });
+  }
   await dialog.getByLabel("Review note").fill("Pinned source and artifact reviewed.");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await reviews.getByText("ORBIT Canvas approved.", { exact: true }).waitFor();
@@ -75,7 +101,7 @@ try {
   await history.getByText("Pinned source and artifact reviewed.", { exact: true }).waitFor();
   await publisher.reload();
   await history.getByText("Approved", { exact: true }).waitFor();
-  console.log("Developer portal Chrome checks passed: onboarding, GitHub link, package upload, independent review, and persisted status.");
+  console.log(`Developer portal Chrome checks passed: onboarding, GitHub link, ${build ? "pinned build provenance" : "package upload"}, independent review, and persisted status.`);
 } finally {
   await browser.close();
 }

@@ -3,6 +3,8 @@
 import asyncio
 from base64 import b64decode
 from binascii import Error as BadBase64
+from dataclasses import dataclass
+from hashlib import sha1
 from io import BytesIO
 import json
 import re
@@ -11,6 +13,8 @@ from zipfile import ZipFile
 import httpx
 
 from src.core.config import settings
+from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, parse_extension_manifest
+from src.services.app_artifact import MAX_EXPANDED_BYTES, MAX_MEMBER_BYTES
 
 GITHUB_API = "https://api.github.com"
 TREE_LIMIT = 2 * 1024 * 1024
@@ -20,6 +24,15 @@ SHA = re.compile(r"[a-f0-9]{40}")
 
 class GitHubUnavailable(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class GitHubBuildSource:
+    repository: str
+    repository_id: int
+    commit_sha: str
+    tree_sha: str
+    files: dict[str, bytes]
 
 
 def _object_sha(value: object) -> str:
@@ -84,9 +97,8 @@ class GitHubSourceVerifier:
             raise GitHubUnavailable("GitHub repository identity did not match.")
         return repository_id
 
-    async def _verify(self, client: httpx.AsyncClient, repository: str, commit: str, package: bytes) -> int:
+    async def _tree(self, client: httpx.AsyncClient, repository: str, commit: str) -> tuple[str, dict]:
         root = f"/repos/{repository}"
-        repository_id = await self._repository_id(client, repository)
         commit_document = await self._read(client, f"{root}/git/commits/{commit}")
         if commit_document.get("sha") != commit or not isinstance(commit_document.get("tree"), dict):
             raise GitHubUnavailable("GitHub commit identity did not match.")
@@ -96,26 +108,73 @@ class GitHubSourceVerifier:
             raise GitHubUnavailable("GitHub did not return the complete commit tree.")
         entries = {entry["path"]: entry for entry in tree["tree"]
                    if isinstance(entry, dict) and isinstance(entry.get("path"), str)}
+        return tree_sha, entries
+
+    @staticmethod
+    def _member(entries: dict, path: str, limit: int) -> tuple[str, int]:
+        entry = entries.get(path, {})
+        if entry.get("type") != "blob" or entry.get("mode") not in {"100644", "100755"}:
+            raise ValueError(f"Source file {path} must be a regular file at the submitted commit.")
+        size = entry.get("size")
+        if type(size) is not int or not 0 <= size <= limit:
+            raise ValueError(f"Source file {path} exceeds its size limit.")
+        return _object_sha(entry.get("sha")), size
+
+    async def _blob(self, client: httpx.AsyncClient, repository: str, sha: str, size: int) -> bytes:
+        blob = await self._read(client, f"/repos/{repository}/git/blobs/{sha}")
+        content = blob.get("content")
+        if blob.get("sha") != sha or blob.get("encoding") != "base64" or not isinstance(content, str):
+            raise GitHubUnavailable("GitHub did not return a valid source blob.")
+        try:
+            data = b64decode("".join(content.split()), validate=True)
+        except (BadBase64, ValueError) as exc:
+            raise GitHubUnavailable("GitHub returned invalid source bytes.") from exc
+        if len(data) != size:
+            raise GitHubUnavailable("GitHub returned a blob with a different size than the commit tree.")
+        if sha1(f"blob {size}\0".encode() + data, usedforsecurity=False).hexdigest() != sha:
+            raise GitHubUnavailable("GitHub returned bytes that did not match the pinned blob.")
+        return data
+
+    async def _verify(self, client: httpx.AsyncClient, repository: str, commit: str, package: bytes) -> int:
+        repository_id = await self._repository_id(client, repository)
+        _, entries = await self._tree(client, repository, commit)
         checked: dict[str, bytes] = {}
         # Registry admission has already verified member count, names and expanded size.
         with ZipFile(BytesIO(package)) as artifact:
             for member in artifact.namelist():
                 path = "void.manifest.json" if member == "manifest.json" else member
-                entry = entries.get(path, {})
-                if entry.get("type") != "blob" or entry.get("mode") not in {"100644", "100755"}:
-                    raise ValueError(f"Package member {member} must be a regular file at the submitted commit.")
-                if entry.get("size") != artifact.getinfo(member).file_size:
+                sha, size = self._member(entries, path, MAX_MEMBER_BYTES)
+                if size != artifact.getinfo(member).file_size:
                     raise ValueError(f"Package member {member} differs from the submitted commit.")
-                sha = _object_sha(entry.get("sha"))
                 if sha not in checked:
-                    blob = await self._read(client, f"{root}/git/blobs/{sha}")
-                    content = blob.get("content")
-                    if blob.get("sha") != sha or blob.get("encoding") != "base64" or not isinstance(content, str):
-                        raise GitHubUnavailable("GitHub did not return a valid source blob.")
-                    try:
-                        checked[sha] = b64decode("".join(content.split()), validate=True)
-                    except (BadBase64, ValueError) as exc:
-                        raise GitHubUnavailable("GitHub returned invalid source bytes.") from exc
+                    checked[sha] = await self._blob(client, repository, sha, size)
                 if checked[sha] != artifact.read(member):
                     raise ValueError(f"Package member {member} differs from the submitted commit.")
         return repository_id
+
+    async def build_source(
+        self, repository: str, repository_id: int, commit: str, app_key: str, platform_api_version: str,
+    ) -> GitHubBuildSource:
+        try:
+            async with asyncio.timeout(20), self._client() as client:
+                actual_id = await self._repository_id(client, repository)
+                if actual_id != repository_id:
+                    raise ValueError("GitHub repository identity changed since linking.")
+                tree_sha, entries = await self._tree(client, repository, commit)
+                manifest_path = "void.manifest.json"
+                sha, size = self._member(entries, manifest_path, MAX_MANIFEST_BYTES)
+                files = {manifest_path: await self._blob(client, repository, sha, size)}
+                manifest = parse_extension_manifest(files[manifest_path], platform_api_version=platform_api_version)
+                if manifest.id != app_key:
+                    raise ValueError("GitHub manifest app ID does not match the repository link.")
+
+                paths = sorted({module.entry for module in manifest.modules}
+                               | {collection.schemaPath for collection in manifest.storage.collections})
+                members = {path: self._member(entries, path, MAX_MEMBER_BYTES) for path in paths}
+                if size + sum(entry_size for _, entry_size in members.values()) > MAX_EXPANDED_BYTES:
+                    raise ValueError("Source exceeds the expanded package size limit.")
+                for path, (blob_sha, blob_size) in members.items():
+                    files[path] = await self._blob(client, repository, blob_sha, blob_size)
+                return GitHubBuildSource(repository, actual_id, commit, tree_sha, files)
+        except (TimeoutError, httpx.HTTPError) as exc:
+            raise GitHubUnavailable("Could not fetch the build source from GitHub.") from exc

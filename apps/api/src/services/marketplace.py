@@ -15,6 +15,7 @@ from src.models.marketplace import MarketplaceSubmission
 from src.models.user import User
 from src.schemas.marketplace import ReviewStatus, SubmissionCreate, SubmissionReview
 from src.services.app_registry_service import AppRegistryService
+from src.services.github_build import BuildProvenance
 from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
 
 
@@ -52,6 +53,7 @@ class MarketplaceService:
 
     async def submit(
         self, actor: User, workspace_id: UUID, payload: SubmissionCreate, *, linked_repository_id: int | None = None,
+        build: BuildProvenance | None = None,
     ):
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
         await self.registry._owned_publisher(actor, payload.publisher_id)
@@ -64,18 +66,24 @@ class MarketplaceService:
                 raise HTTPException(status_code=409, detail="Submission does not match the publisher's repository link.")
             self._check_repository_id(link.repository_id, linked_repository_id)
             linked_repository_id = link.repository_id
+        if build is not None and (build.repository, build.commit_sha, build.artifact_digest) != (
+            repo, payload.commit_sha, payload.artifact_digest,
+        ):
+            raise HTTPException(status_code=409, detail="Build provenance does not match the release.")
         artifact = await self._artifact(release.id, payload.artifact_digest)
         existing = await self.db.scalar(self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == release.id))
         if existing is not None:
-            return self._replay_submission(existing, release, payload, actor.id, linked_repository_id)
-        await self.db.refresh(artifact, ["payload"])
-
-        try:
-            repository_id = await self.source.verify(repo, payload.commit_sha, artifact.payload)
-        except GitHubUnavailable as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
+        if build is None:
+            await self.db.refresh(artifact, ["payload"])
+            try:
+                repository_id = await self.source.verify(repo, payload.commit_sha, artifact.payload)
+            except GitHubUnavailable as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        else:
+            repository_id = build.repository_id
 
         self._check_repository_id(repository_id, linked_repository_id)
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
@@ -84,13 +92,14 @@ class MarketplaceService:
             insert(MarketplaceSubmission).values(
                 workspace_id=workspace_id, version_id=release.id, artifact_digest=payload.artifact_digest,
                 repository_id=repository_id, repository=repo, commit_sha=payload.commit_sha, submitted_by=actor.id,
+                build_tree_sha=build.tree_sha if build else None, build_runner=build.builder if build else None,
             ).on_conflict_do_nothing(constraint="uq_marketplace_workspace_version").returning(MarketplaceSubmission)
         )
         if submission is None:
             existing = (await self.db.scalars(
                 self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == release.id)
             )).one()
-            return self._replay_submission(existing, release, payload, actor.id, linked_repository_id)
+            return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
         return submission, release
 
     @staticmethod
@@ -100,13 +109,15 @@ class MarketplaceService:
 
     def _replay_submission(
         self, existing: MarketplaceSubmission, release: RegistryAppVersion, payload: SubmissionCreate,
-        actor_id: UUID, linked_repository_id: int | None,
+        actor_id: UUID, linked_repository_id: int | None, build: BuildProvenance | None,
     ):
         self._check_repository_id(existing.repository_id, linked_repository_id)
         if (existing.repository, existing.commit_sha, existing.artifact_digest, existing.submitted_by) != (
             payload.repository, payload.commit_sha, payload.artifact_digest, actor_id,
         ):
             raise HTTPException(status_code=409, detail="This workspace already has a different submission for the version.")
+        if build is not None and (existing.build_tree_sha, existing.build_runner) != (build.tree_sha, build.builder):
+            raise HTTPException(status_code=409, detail="This version already entered review with different provenance.")
         return existing, release
 
     async def list(self, actor: User, workspace_id: UUID, status: ReviewStatus | None, before: UUID | None, limit: int):

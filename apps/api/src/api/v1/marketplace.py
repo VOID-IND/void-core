@@ -14,7 +14,7 @@ from src.models.marketplace import MarketplaceSubmission
 from src.models.user import User
 from src.schemas.app_registry import AppVersionResponse
 from src.schemas.common import ResponseEnvelope
-from src.schemas.marketplace import ReviewStatus, SubmissionCreate, SubmissionResponse, SubmissionReview
+from src.schemas.marketplace import ReviewStatus, SubmissionBuild, SubmissionCreate, SubmissionResponse, SubmissionReview
 from src.services.github_marketplace import GitHubSourceVerifier
 from src.services.marketplace import MarketplaceService
 
@@ -50,6 +50,8 @@ def submission_response(submission: MarketplaceSubmission, release: RegistryAppV
         artifact_digest=submission.artifact_digest, repository_id=submission.repository_id,
         repository=submission.repository, commit_sha=submission.commit_sha, submitted_by=submission.submitted_by,
         status=submission.status, reviewed_by=submission.reviewed_by, reviewed_at=submission.reviewed_at,
+        build=SubmissionBuild(tree_sha=submission.build_tree_sha, runner=submission.build_runner)
+        if submission.build_tree_sha and submission.build_runner else None,
         review_note=submission.review_note, created_at=submission.created_at,
     )
 

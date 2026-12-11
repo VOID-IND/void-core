@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Local GitHub build pipeline · 2026-12-12
+
+- The local developer portal builds from an exact commit in a linked GitHub repository. Revision `0020_github_build_provenance` records the commit tree and VDK runner alongside the artifact SHA-256 on the review record. Marketplace reviewers approve the exact digest, and installation still requires workspace consent. [Build ADR](../decisions/0017-local-github-vdk-builds.md)
+
 ## Platform evolution · 2026-12-11
 
 - Completed the Phase 0 audit, target architecture, threat model, dependency roadmap and local verification. See [audit](PLATFORM_AUDIT.md) and [roadmap](PLATFORM_ROADMAP.md).

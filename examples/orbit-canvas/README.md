@@ -96,3 +96,24 @@ VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs
   VOID_DEVELOPER_SCREENSHOTS=/tmp/void-developer-screens \
   node apps/web/scripts/test-developer-portal.mjs
 ```
+
+## Optional GitHub build demo
+
+```sh
+VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh
+```
+
+1. Open [local VOID](http://127.0.0.1:3316/login) and sign in as `marketplace-publisher@example.com` with `void-local-canvas`. In **Canvas Lab A → Developer portal**, create publisher **ORBIT** with slug and namespace `orbit`.
+2. Link `orbit.canvas` to `void-ind/marketplace-demo-source`. In **Submit a release**, select the link, enter `1111111111111111111111111111111111111111`, and click **Build and submit**. The demo provides the GitHub source fixture and VOID builds its package directly.
+3. In a separate browser session, sign in as `canvas-owner@example.com` with the same password. Open **Canvas Lab A → Apps → Marketplace reviews → Review**. Inspect the commit, tree and artifact SHA-256, then approve the release. To install it, choose it from **Catalog** and grant its workspace permissions.
+4. Click **Refresh status** in the publisher's **Release history** to see the approval.
+
+Run the browser test against a fresh build demo.
+
+```sh
+orbit_test_tools=$(mktemp -d)
+npm install --prefix "$orbit_test_tools" playwright-core@1.66.0
+VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs" \
+  VOID_DEVELOPER_TEST_BUILD=1 VOID_DEVELOPER_SCREENSHOTS=/tmp/void-github-build-screens \
+  node apps/web/scripts/test-developer-portal.mjs
+```

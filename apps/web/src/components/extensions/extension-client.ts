@@ -15,6 +15,7 @@ const loopbackApi = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(API_BAS
 export const localCatalogEnabled = process.env.NEXT_PUBLIC_LOCAL_APP_CATALOG_ENABLED === "true" && loopbackApi;
 export const privateMarketplaceEnabled = process.env.NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED === "true" && loopbackApi;
 export const developerPortalEnabled = privateMarketplaceEnabled && process.env.NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED === "true";
+export const githubBuildsEnabled = developerPortalEnabled && process.env.NEXT_PUBLIC_GITHUB_BUILDS_ENABLED === "true";
 export const sandboxUiEnabled = process.env.NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED === "true" && loopbackApi;
 
 export const host = createHostClient(options);

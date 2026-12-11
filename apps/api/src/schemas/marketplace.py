@@ -39,6 +39,11 @@ class SubmissionReview(RegistryRequest):
         return self
 
 
+class SubmissionBuild(RegistryRequest):
+    tree_sha: CommitSha
+    runner: str
+
+
 class SubmissionResponse(RegistryRequest):
     id: UUID
     workspace_id: UUID
@@ -47,6 +52,7 @@ class SubmissionResponse(RegistryRequest):
     artifact_digest: str
     repository: str
     commit_sha: str
+    build: SubmissionBuild | None = None
     submitted_by: UUID | None
     status: ReviewStatus
     reviewed_by: UUID | None

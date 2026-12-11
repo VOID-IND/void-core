@@ -1,15 +1,20 @@
+from base64 import b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 from io import BytesIO
 from zipfile import ZipFile
 
 import httpx
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 
-from fixtures.github_source_fixture import COMMIT, REPOSITORY, REPOSITORY_ID, fixture_files, github_transport
+from fixtures.github_source_fixture import COMMIT, REPOSITORY, REPOSITORY_ID, TREE, fixture_files, github_transport
 from src.api.v1.marketplace import github_source
 from src.core.config import settings
 from src.main import app
+from src.models.app_registry import RegistryAppArtifact
+from src.services.github_build import BUILDER
 from src.services.github_marketplace import GitHubSourceVerifier
 from test_app_registry import RegistryFixture, data, registry, session_headers
 
@@ -45,6 +50,13 @@ class PortalFixture:
             params={"workspace_id": str((workspace or self.registry.workspace).id), "commit_sha": COMMIT},
             headers={**session_headers(actor or self.registry.publisher), "Content-Type": media_type},
             content=self.package if content is None else content,
+        )
+
+    async def build(self, link, *, actor=None, workspace=None, commit=COMMIT):
+        return await self.registry.client.post(
+            f"{self.repositories}/{link['id']}/builds",
+            headers=session_headers(actor or self.registry.publisher),
+            json={"workspace_id": str((workspace or self.registry.workspace).id), "commit_sha": commit},
         )
 
 
@@ -161,3 +173,81 @@ async def test_publisher_history_returns_rejection_and_review_note(portal):
     assert rejected["status"] == "rejected"
     assert data(await reg.client.get(portal.history, headers=session_headers(reg.publisher))) == [rejected]
     assert data(await reg.client.get(reg.workspace_path(reg.workspace, "offers"), headers=reviewer)) == []
+
+
+async def test_local_build_pins_bytes_and_requires_independent_review(portal, monkeypatch, db_sessions):
+    reg = portal.registry
+    link = data(await portal.link(), 201)
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", False)
+    assert (await portal.build(link)).status_code == 404
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    assert (await portal.build(link, actor=reg.administrator)).status_code == 404
+    assert (await portal.build(link, workspace=reg.second_workspace)).status_code == 403
+    assert (await portal.build(link, commit="main")).status_code == 422
+
+    sources = fixture_files()
+    fetched_blobs = []
+
+    def track_blobs(request):
+        if "/git/blobs/" in request.url.path:
+            fetched_blobs.append(request.url.path)
+
+    upstream = {**sources, "package.json": b'{"scripts":{"build":"node build.js"}}', "build.js": b"process.exit(1);"}
+    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
+        github_transport(upstream, on_request=track_blobs)
+    )
+    submission = data(await portal.build(link), 201)
+    assert len(fetched_blobs) == len(sources)
+    digest = submission["artifact_digest"]
+    assert submission["status"] == "pending"
+    assert submission["repository_id"] == REPOSITORY_ID and submission["commit_sha"] == COMMIT
+    assert submission["build"] == {"tree_sha": TREE, "runner": BUILDER}
+    async with db_sessions() as session:
+        payload = await session.scalar(select(RegistryAppArtifact.payload).where(RegistryAppArtifact.digest == digest))
+    assert sha256(payload).hexdigest() == digest
+    with ZipFile(BytesIO(payload)) as artifact:
+        assert {name: artifact.read(name) for name in artifact.namelist()} == {
+            "manifest.json" if path == "void.manifest.json" else path: raw for path, raw in sources.items()
+        }
+    assert data(await portal.build(link), 201) == submission
+    reviewer = session_headers(reg.administrator)
+    assert data(await reg.client.get(reg.workspace_path(reg.workspace, "offers"), headers=reviewer)) == []
+    review = f"/api/v1/marketplace/workspaces/{reg.workspace.id}/submissions/{submission['id']}/review"
+    decision = {"decision": "approved", "artifact_digest": digest, "review_note": "Verified build."}
+    assert (await reg.client.post(review, headers=session_headers(reg.publisher), json=decision)).status_code == 403
+    assert (await reg.client.post(review, headers=reviewer, json={**decision, "artifact_digest": "a" * 64})).status_code == 409
+    approved = data(await reg.client.post(review, headers=reviewer, json=decision))
+    assert approved["build"] == submission["build"]
+    assert data(await reg.client.get(portal.history, headers=session_headers(reg.publisher))) == [approved]
+    assert len(data(await reg.client.get(reg.workspace_path(reg.workspace, "offers"), headers=reviewer))) == 1
+    assert data(await reg.client.get(reg.workspace_path(reg.workspace, "installations"), headers=reviewer)) == []
+
+
+async def test_invalid_pinned_source_leaves_no_version_or_review(portal, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    reg = portal.registry
+    link = data(await portal.link(), 201)
+    sources = fixture_files()
+    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
+        github_transport(sources, modes={"ui/canvas.json": "120000"})
+    )
+    assert (await portal.build(link)).status_code == 422
+
+    def changed_blob(request):
+        if "/git/blobs/" in request.url.path:
+            return httpx.Response(200, json={
+                "sha": request.url.path.rsplit("/", 1)[-1],
+                "encoding": "base64",
+                "content": b64encode(b" " * len(sources["void.manifest.json"])).decode(),
+            })
+
+    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
+        github_transport(sources, on_request=changed_blob)
+    )
+    assert (await portal.build(link)).status_code == 502
+    sources["ui/canvas.json"] = b"not valid JSON"
+    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(github_transport(sources))
+    assert (await portal.build(link)).status_code == 422
+    owner = session_headers(reg.publisher)
+    assert data(await reg.client.get(f"/api/v1/app-registry/publishers/{portal.publisher_id}/versions", headers=owner)) == []
+    assert data(await reg.client.get(portal.history, headers=owner)) == []

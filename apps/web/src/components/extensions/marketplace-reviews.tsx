@@ -13,6 +13,7 @@ type Submission = {
   repository: string;
   commit_sha: string;
   artifact_digest: string;
+  build: { tree_sha: string; runner: string } | null;
   submitted_by: string | null;
   review_note: string | null;
   version: {
@@ -123,10 +124,19 @@ export function MarketplaceReviews({ workspaceId, actorId }: { workspaceId: stri
                   <dt className="font-medium">Source commit</dt>
                   <dd><a className="break-all text-text-secondary underline underline-offset-4 hover:text-text-primary"
                     href={`https://github.com/${target.repository}/tree/${target.commit_sha}`}
-                    target="_blank" rel="noreferrer">{target.repository} · {target.commit_sha}</a></dd>
+                    target="_blank" rel="noreferrer">
+                    {target.repository}
+                    <code className="block text-xs">{target.commit_sha}</code>
+                  </a></dd>
                 </div>
                 <div><dt className="font-medium">Artifact SHA-256</dt>
                   <dd className="break-all font-mono text-xs text-text-secondary">{target.artifact_digest}</dd></div>
+                {target.build && <div><dt className="font-medium">GitHub build</dt>
+                  <dd className="break-all text-text-secondary">
+                    {target.build.runner}
+                    <div className="text-xs">Tree <code>{target.build.tree_sha}</code></div>
+                  </dd>
+                </div>}
                 <div><dt className="font-medium">Requested permissions</dt>
                   <dd className="break-words text-text-secondary">{target.version.manifest.permissions.scopes.join(", ") || "None"}</dd></div>
               </dl>

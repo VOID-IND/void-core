@@ -5,7 +5,7 @@ from pydantic import field_validator
 
 from src.schemas.app_registry import RegistryRequest, RegistryResponse
 from src.schemas.extension_manifest import AppId
-from src.schemas.marketplace import Repository
+from src.schemas.marketplace import CommitSha, Repository
 
 
 class RepositoryLinkCreate(RegistryRequest):
@@ -25,3 +25,8 @@ class RepositoryLinkResponse(RegistryResponse):
     repository: str
     repository_id: int
     created_at: datetime
+
+
+class BuildReleaseRequest(RegistryRequest):
+    workspace_id: UUID
+    commit_sha: CommitSha
