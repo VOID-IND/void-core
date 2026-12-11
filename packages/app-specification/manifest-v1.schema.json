@@ -80,11 +80,12 @@
               "workspaces:read",
               "projects:read",
               "storage:read",
-              "storage:write"
+              "storage:write",
+              "tools:discover"
             ],
             "type": "string"
           },
-          "maxItems": 4,
+          "maxItems": 5,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true
@@ -149,6 +150,38 @@
       ],
       "title": "Storage",
       "type": "object"
+    },
+    "ToolContribution": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 400,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description"
+      ],
+      "title": "ToolContribution",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -203,8 +236,15 @@
         "$ref": "#/$defs/Contribution"
       },
       "maxItems": 16,
-      "minItems": 1,
       "title": "Modules",
+      "type": "array"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolContribution"
+      },
+      "maxItems": 16,
+      "title": "Tools",
       "type": "array"
     },
     "permissions": {

@@ -11,8 +11,9 @@
 | `publisher`, `namespace` | Independent publisher identifier and namespace. Repository URL and display name can change without changing application identity. `void`, `void-core`, `system` and `internal` are reserved namespaces. |
 | `name`, `description`, `version` | Distribution metadata and independent release version. Versions are numeric `major.minor.patch` with up to nine digits per component. |
 | `platformApi` | Inclusive `minimum` and exclusive `maximumExclusive`. The validator compares both numerically with an explicit host version. |
-| `modules` | One to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. |
-| `permissions.scopes` | Explicit, unique scope requests. The initial vocabulary is `workspaces:read`, `projects:read`, `storage:read` and `storage:write`. Project tabs require `projects:read`. |
+| `modules` | Up to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. A manifest must declare at least one module or tool. |
+| `tools` | Optional list of up to 16 unique tool IDs, titles and descriptions. Tool declarations require `tools:discover` consent. |
+| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write` and `tools:discover`. Project tabs require `projects:read`. |
 | `storage.collections` | Up to 16 unique collection names. Each declares a versioned schema file under `schemas/`. Collection declarations and storage scopes appear together. |
 | `runtime.type` | The initial type is `declarative`. |
 
@@ -25,6 +26,12 @@ JSON Schema covers the structural contract. Server validation also enforces name
 Read manifests by explicit version. Changes that break v1 consumers require a distinct contract version and an explicit migration with fixture coverage. Preserve accepted release manifests as immutable metadata. The preview records exactly which manifest and permissions the workspace approved. The artifact workflow binds an independently verified artifact digest to that manifest. Present permission changes before activation and require fresh consent for escalation.
 
 The private preview records version offers and installation consent. Workspace and project contribution rendering and the private VDK preview are available. Broader runtime credentials and marketplace delivery follow the [dependency-ordered roadmap](../state/PLATFORM_ROADMAP.md).
+
+## Workspace tool discovery
+
+GET `/api/v1/extension-host/workspaces/{workspace_id}/tools` uses the human session and workspace `ai.read` capability. Use `before` and `limit` to page by installation, with a maximum of 20 installations per page. Each item includes tool metadata, app ID, installation ID and revision, release ID and version, and artifact SHA-256. Responses are uncached. An installation must have `tools:discover` in its effective consent and matching lifecycle event, and its artifact must still be verified and unrevoked.
+
+MCP clients can call the Core `discover_extension_tools` command. OAuth clients request `extensions:read` and remain bound to any workspace pin on the token. The command returns publisher-supplied text as untrusted data. Discovery has no tool invocation path. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)
 
 ## Private registry preview
 

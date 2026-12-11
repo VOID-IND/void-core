@@ -86,7 +86,7 @@ class AppRegistryService:
         if manifest.publisher != publisher.slug or manifest.namespace != publisher.namespace:
             raise HTTPException(status_code=403, detail="Manifest publisher and namespace must match the publisher.")
 
-        manifest_data = manifest.model_dump(mode="json")
+        manifest_data = manifest.canonical_document()
         manifest_bytes = canonical_json(manifest_data)
         digest = sha256(manifest_bytes).hexdigest()
 

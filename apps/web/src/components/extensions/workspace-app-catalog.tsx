@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { extensionRequest } from "./extension-client";
 
-type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write";
+type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover";
 type Offer = {
   id: string;
   version: {
@@ -26,6 +26,7 @@ const scopeNames: Record<Scope, string> = {
   "projects:read": "Show app views in projects you can access",
   "storage:read": "Read this app’s workspace storage",
   "storage:write": "Write to this app’s workspace storage",
+  "tools:discover": "List this app’s tools in the workspace catalog",
 };
 
 async function listAll<T extends { id: string }>(path: string) {

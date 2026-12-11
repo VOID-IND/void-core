@@ -104,7 +104,7 @@ def verify_artifact(
         with ZipFile(BytesIO(raw)) as archive:
             names = _package_members(archive)
             manifest = _manifest_from_archive(archive, platform_api_version)
-            if sha256(canonical_json(manifest.model_dump(mode="json"))).hexdigest() != manifest_digest:
+            if sha256(canonical_json(manifest.canonical_document())).hexdigest() != manifest_digest:
                 raise ValueError("Artifact manifest does not match the published release.")
 
             project_entries = {module.entry for module in manifest.modules if module.type == "project.tab"}

@@ -34,6 +34,27 @@ def test_manifest_discovers_allowed_contributions_and_permissions():
     assert manifest.storage.collections[0].schemaPath == "schemas/note.json"
 
 
+def test_manifest_without_tools_preserves_its_canonical_document(document):
+    original = validate_extension_manifest(document, platform_api_version="1.0.0")
+    assert original.canonical_document() == document
+    assert validate_extension_manifest({**document, "tools": []}, platform_api_version="1.0.0").canonical_document() == document
+
+
+def test_tool_metadata_requires_explicit_scope_and_unique_ids(document):
+    tool = {"id": "find-notes", "title": "Find notes", "description": "Find matching notes."}
+    document["tools"] = [tool]
+    with pytest.raises(ValidationError, match="tools:discover"):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+    document["permissions"]["scopes"].append("tools:discover")
+    assert validate_extension_manifest(document, platform_api_version="1.0.0").tools[0].id == tool["id"]
+    document["tools"] = [tool, tool]
+    with pytest.raises(ValidationError, match="tool IDs must be unique"):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+    document["tools"] = [{**tool, "entry": "https://example.com/handler"}]
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+
+
 @pytest.mark.parametrize("host", ["0.9.9", "2.0.0", "2.0.1"])
 def test_rejects_incompatible_hosts(document, host):
     with pytest.raises(ValueError, match="does not support"):

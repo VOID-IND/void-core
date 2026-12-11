@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -69,6 +69,29 @@ test("Canvas packages are reproducible and include only the declared members", a
     const members = unzipSync(bytes);
     assert.deepEqual(Object.keys(members).sort(), ["manifest.json", "schemas/whiteboard.json", "ui/canvas.json"]);
     assert.equal(JSON.parse(Buffer.from(members["manifest.json"])).id, "orbit.canvas");
+  } finally {
+    await rm(temp, { force: true, recursive: true });
+  }
+});
+
+test("a tool-only release packages its manifest without executable files", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "void-vdk-tool-test-"));
+  try {
+    const sample = new URL("../app-specification/examples/notes.manifest.json", import.meta.url);
+    const manifest = {
+      ...JSON.parse(await readFile(sample, "utf8")),
+      modules: [],
+      permissions: { scopes: ["tools:discover"] },
+      storage: { collections: [] },
+      tools: [{ id: "find-notes", title: "Find notes", description: "Find matching notes." }],
+    };
+    await writeFile(join(temp, "void.manifest.json"), JSON.stringify(manifest));
+    const cli = fileURLToPath(new URL("./bin/void-vdk.mjs", import.meta.url));
+    const output = join(temp, "release.voidapp");
+    execFileSync(process.execPath, [cli, "pack", temp, output]);
+    const members = unzipSync(await readFile(output));
+    assert.deepEqual(Object.keys(members), ["manifest.json"]);
+    assert.deepEqual(JSON.parse(Buffer.from(members["manifest.json"])), manifest);
   } finally {
     await rm(temp, { force: true, recursive: true });
   }

@@ -1,10 +1,17 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Workspace tool discovery · 2026-12-12
+
+- GET `/api/v1/extension-host/workspaces/{workspace_id}/tools` and the `discover_extension_tools` Core MCP command share the same consent and artifact checks. The VDK packages tool-only manifests. MCP OAuth clients need `extensions:read`. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)
+- All 117 API tests and six VDK tests passed. Alembic found no new upgrade operations. Chrome verified the permission prompt and post-install discovery at desktop, tablet and mobile widths.
+- The discovery response contains metadata and installed release provenance. Invocation and knowledge providers remain separate roadmap slices. Keep Vercel on Hobby with hosted build submissions disabled.
+
 ## Hosted extension rollout · 2026-12-12
 
 - The existing localhost Supabase database is at `0022_build_logs`, with no Alembic schema drift. The ignored localhost environment files enable the extension flags and retain the existing database credentials.
 - Production source uses a dedicated Vercel Daemon project to consume the hosted build queue. The Vercel web and API projects remain separate. See the [deployment settings](../architecture/EXTENSION_ARCHITECTURE.md#hosted-extension-platform).
 - Publisher repo linking and submission require the operator mapping for the actual standalone GitHub repository and a read-only token where needed. The demo mapping is synthetic. Do not seed it into the shared workspace.
+- Keep Vercel on Hobby with no paid services. Production build submissions remain disabled. Proceed with [roadmap order 8](PLATFORM_ROADMAP.md#dependencies-and-acceptance-gates), starting with workspace-scoped discovery of tools declared by active installations. Apply artifact and consent checks at discovery before adding invocation, provenance, budgets and revocation coverage.
 
 ## Local build logs and cancellation · 2026-12-12
 

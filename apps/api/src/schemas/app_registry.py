@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, computed_field, field_validator
 
-from src.schemas.extension_manifest import ExtensionManifest, RESERVED_NAMESPACES, Scope, Slug, Title
+from src.schemas.extension_manifest import ExtensionManifest, MAX_SCOPES, RESERVED_NAMESPACES, Scope, Slug, Title
 
 
 class RegistryRequest(BaseModel):
@@ -71,7 +71,7 @@ def _unique_scopes(scopes: list[Scope]) -> list[Scope]:
     return scopes
 
 
-ApprovedScopes = Annotated[list[Scope], Field(max_length=4), AfterValidator(_unique_scopes)]
+ApprovedScopes = Annotated[list[Scope], Field(max_length=MAX_SCOPES), AfterValidator(_unique_scopes)]
 
 
 class ArtifactResponse(RegistryResponse):

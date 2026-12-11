@@ -33,7 +33,11 @@ def _database_text(value: str) -> str:
 Title = Annotated[
     str, StringConstraints(min_length=1, max_length=80, pattern=r"\S"), AfterValidator(_database_text)
 ]
-Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write"]
+Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover"]
+MAX_SCOPES = 5
+Description = Annotated[
+    str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
+]
 
 
 def _version_tuple(version: str) -> tuple[int, ...]:
@@ -67,8 +71,14 @@ class Contribution(ManifestModel):
     entry: UiPath
 
 
+class ToolContribution(ManifestModel):
+    id: Slug
+    title: Title
+    description: Description
+
+
 class Permissions(ManifestModel):
-    scopes: Annotated[list[Scope], Field(max_length=4, json_schema_extra={"uniqueItems": True})]
+    scopes: Annotated[list[Scope], Field(max_length=MAX_SCOPES, json_schema_extra={"uniqueItems": True})]
 
     @field_validator("scopes")
     @classmethod
@@ -103,15 +113,18 @@ class ExtensionManifest(ManifestModel):
     publisher: Slug
     namespace: Slug
     name: Title
-    description: Annotated[
-        str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
-    ]
+    description: Description
     version: ReleaseVersion
     platformApi: PlatformCompatibility
-    modules: Annotated[list[Contribution], Field(min_length=1, max_length=16)]
+    modules: Annotated[list[Contribution], Field(max_length=16)]
+    tools: Annotated[list[ToolContribution], Field(max_length=16)] = Field(default_factory=list)
     permissions: Permissions
     runtime: Runtime
     storage: Storage
+
+    def canonical_document(self) -> dict:
+        """Preserve the original v1 digest for releases that declare no tools."""
+        return self.model_dump(mode="json", exclude=None if self.tools else {"tools"})
 
     @field_validator("manifestVersion", mode="before")
     @classmethod
@@ -134,7 +147,12 @@ class ExtensionManifest(ManifestModel):
         if len(self.id.partition(".")[2]) > 40:
             raise ValueError("application name in the ID must be at most 40 characters")
         _unique([module.id for module in self.modules], "module IDs")
+        _unique([tool.id for tool in self.tools], "tool IDs")
+        if not self.modules and not self.tools:
+            raise ValueError("a release requires a module or tool")
         scopes = self.permissions.scopes
+        if bool(self.tools) != ("tools:discover" in scopes):
+            raise ValueError("tool declarations and tools:discover must be used together")
         if any(module.type == "project.tab" for module in self.modules) and "projects:read" not in scopes:
             raise ValueError("project.tab requires projects:read")
         storage_scopes = any(scope in scopes for scope in ("storage:read", "storage:write"))

@@ -11,9 +11,11 @@ from src.schemas.common import ResponseEnvelope
 from src.schemas.declarative_host import BoardNote, HostedModulePage
 from src.schemas.extension_manifest import Slug
 from src.schemas.extension_storage import StorageRecordPage, StorageRecordResponse
+from src.schemas.extension_tools import DEFAULT_TOOL_PAGE_SIZE, InstalledToolPage, ToolDiscoveryRequest
 from src.services.declarative_host import DeclarativeHost, ResolvedBoard
 from src.services.extension_storage_schema import canonical_json
 from src.services.extension_storage_service import ExtensionStorageService
+from src.services.extension_tools import discover_installed_tools
 
 
 def private_response(response: Response) -> None:
@@ -51,6 +53,15 @@ async def discover_modules(
 ):
     modules, cursor = await DeclarativeHost(db).discover(actor, workspace_id, project_id, before, limit)
     return ResponseEnvelope(data=HostedModulePage(items=modules, next_cursor=cursor))
+
+
+@router.get("/workspaces/{workspace_id}/tools", response_model=ResponseEnvelope[InstalledToolPage])
+async def discover_tools(
+    workspace_id: UUID, actor: Actor, db: DB, before: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=DEFAULT_TOOL_PAGE_SIZE)] = DEFAULT_TOOL_PAGE_SIZE,
+):
+    request = ToolDiscoveryRequest(workspace_id=workspace_id, before=before, limit=limit)
+    return ResponseEnvelope(data=await discover_installed_tools(db, actor, request))
 
 
 @router.get(NOTES, response_model=ResponseEnvelope[StorageRecordPage])

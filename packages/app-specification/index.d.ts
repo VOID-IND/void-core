@@ -2,7 +2,8 @@ export type ExtensionScopeV1 =
   | "workspaces:read"
   | "projects:read"
   | "storage:read"
-  | "storage:write";
+  | "storage:write"
+  | "tools:discover";
 
 export type ExtensionModuleTypeV1 = "workspace.page" | "project.tab";
 
@@ -19,6 +20,12 @@ export interface ExtensionCollectionV1 {
   schemaVersion: number;
 }
 
+export interface ExtensionToolV1 {
+  id: string;
+  title: string;
+  description: string;
+}
+
 export interface ExtensionManifestV1 {
   manifestVersion: 1;
   id: string;
@@ -32,6 +39,7 @@ export interface ExtensionManifestV1 {
     maximumExclusive: string;
   };
   modules: ExtensionModuleV1[];
+  tools?: ExtensionToolV1[];
   permissions: {
     scopes: ExtensionScopeV1[];
   };

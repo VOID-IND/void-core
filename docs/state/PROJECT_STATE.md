@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Workspace tool discovery · 2026-12-12
+
+- Manifest v1 supports tool metadata and the `tools:discover` installation scope. The REST catalog and Core MCP discovery command require workspace authorization and match the active installation, consent revision and unrevoked artifact. Existing manifests retain their original digest and no migration is required. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)
+
 ## Hosted extension rollout · 2026-12-12
 
 - The existing Supabase workspace database used by localhost was migrated through `0022_build_logs` without changing its connection. The registry, marketplace, developer portal and build routes are enabled in that local stack.

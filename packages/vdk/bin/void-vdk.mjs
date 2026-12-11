@@ -21,10 +21,12 @@ async function packageDirectory(directory) {
   }
   const manifestBytes = await read("void.manifest.json", 64 * 1024);
   const manifest = JSON.parse(manifestBytes);
+  const tools = manifest.tools === undefined ? [] : manifest.tools;
   if (manifest.manifestVersion !== 1 || !Array.isArray(manifest.modules) ||
-      manifest.modules.length < 1 || manifest.modules.length > 16 ||
+      manifest.modules.length > 16 || !Array.isArray(tools) || tools.length > 16 ||
+      (manifest.modules.length === 0 && tools.length === 0) ||
       !Array.isArray(manifest.storage?.collections) || manifest.storage.collections.length > 16) {
-    throw new Error("Expected a VOID v1 manifest with modules and a storage collections array.");
+    throw new Error("Expected a VOID v1 manifest with a module or tool and a storage collections array.");
   }
   const modules = manifest.modules.map(({ entry }) => entry);
   const schemas = manifest.storage.collections.map(({ schemaPath }) => schemaPath);
