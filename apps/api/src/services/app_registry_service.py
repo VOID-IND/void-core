@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from src.core.config import settings
 from src.models.app_registry import (
     AppPublisher,
     RegistryApp,
@@ -175,7 +176,8 @@ class AppRegistryService:
         release = await self._publisher_release(publisher_id, version_id)
         try:
             verified = await run_in_threadpool(
-                verify_artifact, raw, expected_digest, release.manifest_digest, platform_api_version
+                verify_artifact, raw, expected_digest, release.manifest_digest, platform_api_version,
+                allow_sandbox=settings.sandbox_ui_available,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

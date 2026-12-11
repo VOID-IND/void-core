@@ -18,6 +18,7 @@ from src.api.v1.chat import router as chat_router
 from src.api.v1.push import router as push_router
 from src.api.v1.app_registry import router as app_registry_router
 from src.api.v1.extension_host import router as extension_host_router
+from src.api.v1.sandbox_ui import router as sandbox_router, storage_router as sandbox_storage_router
 from src.api.v1.extension_storage import credential_router, router as extension_storage_router
 
 api_v1_router = APIRouter()
@@ -42,3 +43,5 @@ api_v1_router.include_router(app_registry_router)
 api_v1_router.include_router(credential_router)
 api_v1_router.include_router(extension_storage_router)
 api_v1_router.include_router(extension_host_router)
+api_v1_router.include_router(sandbox_router)
+api_v1_router.include_router(sandbox_storage_router)

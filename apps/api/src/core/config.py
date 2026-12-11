@@ -1,6 +1,7 @@
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+from urllib.parse import urlsplit
 
 
 class Settings(BaseSettings):
@@ -9,6 +10,14 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
     PRIVATE_APP_REGISTRY_ENABLED: bool = False
+    SANDBOXED_EXTENSION_UI_ENABLED: bool = False
+
+    @property
+    def sandbox_ui_available(self) -> bool:
+        if self.ENVIRONMENT != "development" or not self.SANDBOXED_EXTENSION_UI_ENABLED:
+            return False
+        origin = urlsplit(self.FRONTEND_ORIGIN)
+        return origin.scheme in {"http", "https"} and origin.hostname in {"127.0.0.1", "::1", "localhost"}
 
     # Database
     # Default fallback to sqlite+aiosqlite for unit tests or local fallback, or Supabase PostgreSQL

@@ -101,6 +101,21 @@ export function createHostClient(options) {
       } while (cursor);
       return modules;
     },
+    sandbox(workspaceId, installationId, moduleId, revision, signal) {
+      if (!Number.isSafeInteger(revision) || revision < 1) throw new TypeError("A sandbox installation revision is required.");
+      const modulePath = `/workspaces/${segment(workspaceId)}/modules/${segment(installationId)}/${segment(moduleId)}/sandbox`;
+      const sourcePath = `/extension-host${modulePath}${query({ revision })}`;
+      const recordPath = `/extension-storage${modulePath}/records`;
+      const send = (path, options) => request(path, { ...options, signal });
+      return {
+        load: () => send(sourcePath),
+        check: () => send(sourcePath, { method: "HEAD" }),
+        records: {
+          ...records(send, recordPath, { revision }),
+          get: (id) => send(`${recordPath}/${segment(id)}${query({ revision })}`),
+        },
+      };
+    },
     whiteboards(workspaceId, installationId, moduleId, projectId) {
       const path = `/extension-storage/workspaces/${segment(workspaceId)}/modules/${segment(installationId)}/${segment(moduleId)}/records`;
       const { list, create, replace } = records(request, path, { project_id: projectId });

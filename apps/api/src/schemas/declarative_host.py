@@ -33,7 +33,20 @@ class WhiteboardModule(RegistryRequest):
     collection: Slug
 
 
-ModuleDescriptor = Annotated[BoardModule | WhiteboardModule, Field(discriminator="type")]
+class SandboxModule(RegistryRequest):
+    hostVersion: Literal[1]
+    type: Literal["sandbox-worker"]
+    collection: Slug
+    script: Annotated[str, StringConstraints(min_length=1, max_length=32 * 1024)]
+
+    @model_validator(mode="after")
+    def bound_script(self):
+        if not self.script.strip() or len(self.script.encode("utf-8")) > 32 * 1024:
+            raise ValueError("Worker script must be nonempty and at most 32 KiB.")
+        return self
+
+
+ModuleDescriptor = Annotated[BoardModule | WhiteboardModule | SandboxModule, Field(discriminator="type")]
 descriptor_adapter = TypeAdapter(ModuleDescriptor)
 
 
@@ -51,7 +64,13 @@ class HostedModule(RegistryRequest):
     module_id: Slug
     title: Title
     lanes: list[BoardLane]
-    type: Literal["note-board", "whiteboard"]
+    type: Literal["note-board", "whiteboard", "sandbox-worker"]
+    installation_revision: int
+    can_write: bool
+
+
+class SandboxSource(RegistryRequest):
+    script: str
     can_write: bool
 
 

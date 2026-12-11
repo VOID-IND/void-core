@@ -7,6 +7,7 @@ import {
 } from "@void-platform/vdk";
 import { Button } from "@/components/ui/button";
 import { host, useHostedModules } from "./extension-client";
+import { SandboxPanel } from "./sandbox-panel";
 import { WhiteboardModule } from "./whiteboard-module";
 
 type NoteRecord = RecordItem<BoardNote>;
@@ -248,13 +249,18 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
           )}
         </div>
       )}
-      {active && (active.type === "whiteboard" ? (
+      {active?.type === "sandbox-worker" && (
+        <SandboxPanel key={`${workspaceId}:${keyOf(active)}:${active.installation_revision}`}
+          module={active} workspaceId={workspaceId} />
+      )}
+      {active?.type === "whiteboard" && (
         <WhiteboardModule key={`${keyOf(active)}:${active.version_id}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
-      ) : (
+      )}
+      {active?.type === "note-board" && (
         <NoteBoard key={`${keyOf(active)}:${active.version_id}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
-      ))}
+      )}
     </section>
   );
 }

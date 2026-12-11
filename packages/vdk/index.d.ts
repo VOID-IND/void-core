@@ -29,7 +29,8 @@ export interface HostedModule {
   version_id: string;
   module_id: string;
   title: string;
-  type: "note-board" | "whiteboard";
+  type: "note-board" | "whiteboard" | "sandbox-worker";
+  installation_revision: number;
   lanes: { id: string; title: string }[];
   can_write: boolean;
 }
@@ -58,7 +59,27 @@ export function createStorageClient(options: ClientOptions): {
 };
 export function createHostClient(options: ClientOptions): {
   modules(workspaceId: string, projectId?: string): Promise<HostedModule[]>;
+  sandbox(workspaceId: string, installationId: string, moduleId: string, revision: number, signal?: AbortSignal): {
+    load(): Promise<{ script: string; can_write: boolean }>;
+    check(): Promise<void>;
+    records: RecordClient<JsonObject> & { get(id: string): Promise<RecordItem<JsonObject>> };
+  };
   whiteboards(workspaceId: string, installationId: string, moduleId: string, projectId?: string):
     Pick<RecordClient<Whiteboard>, "list" | "create" | "replace"> & { get(id: string): Promise<RecordItem<Whiteboard>> };
   board(workspaceId: string, installationId: string, moduleId: string, projectId?: string): RecordClient<BoardNote>;
 };
+
+
+export type SandboxControl =
+  | { type: "text"; id: string; text: string }
+  | { type: "input"; id: string; label: string; value: string }
+  | { type: "button"; id: string; label: string; disabled?: boolean };
+export type SandboxEvent = { id: string; type: "input"; value: string } | { id: string; type: "press" };
+
+/** The voidUI global injected into a verified classic worker script. */
+export interface SandboxWorkerApi {
+  readonly canWrite: boolean;
+  render(controls: SandboxControl[]): void;
+  onEvent(listener: (event: SandboxEvent) => void): void;
+  storage: RecordClient<JsonObject> & { get(id: string): Promise<RecordItem<JsonObject>> };
+}

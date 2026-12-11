@@ -17,3 +17,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0011](0011-installation-scoped-storage.md) | Installation-Scoped Credentials and Logical Storage | `Accepted` | 2026-12-11 | Expiring storage-only tokens, pinned schemas, transactional quotas and composite ownership. |
 | [ADR-0012](0012-declarative-host-and-vdk.md) | Declarative Host and VDK | `Accepted` | 2026-12-11 | Core-rendered board descriptors, scoped host partitions and a private VDK. |
 | [ADR-0013](0013-local-catalog-whiteboards.md) | Local Catalog and Hosted Whiteboards | `Accepted` | 2026-12-11 | Verified offers, declarative whiteboard records and revisioned installation availability. |
+| [ADR-0014](0014-sandbox-worker-ui.md) | Local Sandbox Worker UI | `Accepted` | 2026-12-11 | Opaque-origin frame, CSP-restricted worker and revision-bound storage bridge. |

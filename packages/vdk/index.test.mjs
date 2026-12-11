@@ -90,3 +90,31 @@ test("module discovery advances through filtered installation pages", async () =
   assert.deepEqual(await client.modules("workspace", "project"), [{ module_id: "project-canvas" }]);
   assert.equal(new URL(requests[1]).searchParams.get("before"), "installation-cursor");
 });
+
+test("sandbox storage and source requests keep the installed revision and abort signal", async () => {
+  const calls = [];
+  const controller = new AbortController();
+  const client = createHostClient({
+    baseUrl: "https://void.example/api/v1",
+    getToken: () => "human-session",
+    fetcher: async (url, options) => {
+      calls.push({ url, signal: options.signal, method: options.method ?? "GET" });
+      return options.method === "HEAD" ? new Response(null, { status: 204 }) :
+        Response.json({ success: true, data: null });
+    },
+  });
+  const sandbox = client.sandbox("workspace", "installation", "panel", 3, controller.signal);
+  await sandbox.load();
+  await sandbox.check();
+  await sandbox.records.list({ limit: 5 });
+  await sandbox.records.get("record-id");
+  const root = "https://void.example/api/v1";
+  const scope = "/workspaces/workspace/modules/installation/panel/sandbox";
+  assert.deepEqual(calls, [
+    { url: `${root}/extension-host${scope}?revision=3`, signal: controller.signal, method: "GET" },
+    { url: `${root}/extension-host${scope}?revision=3`, signal: controller.signal, method: "HEAD" },
+    { url: `${root}/extension-storage${scope}/records?revision=3&limit=5`, signal: controller.signal, method: "GET" },
+    { url: `${root}/extension-storage${scope}/records/record-id?revision=3`, signal: controller.signal, method: "GET" },
+  ]);
+  assert.throws(() => client.sandbox("workspace", "installation", "panel", 0), TypeError);
+});

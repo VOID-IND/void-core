@@ -1,4 +1,4 @@
-"""Verify the bounded declarative VOID package without extracting its members."""
+"""Verify the bounded VOID package without extracting its members."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -9,7 +9,7 @@ from zlib import error as CompressionError
 
 from pydantic import ValidationError
 
-from src.schemas.declarative_host import ModuleDescriptor, board_module
+from src.schemas.declarative_host import ModuleDescriptor, SandboxModule, board_module
 from src.schemas.extension_manifest import parse_extension_manifest
 from src.services.extension_storage_schema import canonical_json, collection_validator, json_object
 
@@ -50,7 +50,7 @@ def read_board_modules(payload: bytes, paths: set[str]) -> dict[str, ModuleDescr
 
 
 def verify_artifact(
-    raw: bytes, expected_digest: str, manifest_digest: str, platform_api_version: str
+    raw: bytes, expected_digest: str, manifest_digest: str, platform_api_version: str, *, allow_sandbox: bool = False,
 ) -> VerifiedArtifact:
     if not raw or len(raw) > MAX_ARTIFACT_BYTES:
         raise ValueError("Artifact must be at most 512 KiB.")
@@ -85,6 +85,7 @@ def verify_artifact(
             if sha256(canonical_json(manifest.model_dump(mode="json"))).hexdigest() != manifest_digest:
                 raise ValueError("Artifact manifest does not match the published release.")
 
+            project_entries = {module.entry for module in manifest.modules if module.type == "project.tab"}
             schema_paths = {collection.schemaPath for collection in manifest.storage.collections}
             expected = {"manifest.json", *schema_paths, *(module.entry for module in manifest.modules)}
             if names != expected:
@@ -104,7 +105,9 @@ def verify_artifact(
                     if board is not None and (
                         board.collection not in collections or "storage:read" not in manifest.permissions.scopes
                     ):
-                        raise ValueError("A hosted board needs a declared collection and storage:read.")
+                        raise ValueError("A hosted module needs a declared collection and storage:read.")
+                    if isinstance(board, SandboxModule) and (not allow_sandbox or filename in project_entries):
+                        raise ValueError("Sandbox workers are available only for enabled local workspace pages.")
             storage_contract = {
                 "collections": sorted(
                     (collection.model_dump(mode="json") for collection in manifest.storage.collections),

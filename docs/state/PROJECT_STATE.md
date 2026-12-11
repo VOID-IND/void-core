@@ -16,6 +16,8 @@
 
 - Added the local workspace app catalog, consent UI, dynamic module navigation and ORBIT Canvas `0.2.0` whiteboards through the extension storage API. Revision `0017_app_availability` adds auditable disable and enable. Uninstall uses terminal revocation. See the [local demo](../../examples/orbit-canvas/README.md).
 
+- Added the opt-in local sandbox worker UI with an opaque-origin frame, typed storage bridge and revision-aware revocation. The preview uses existing workspace offers, consent and extension storage. [Sandbox ADR](../decisions/0014-sandbox-worker-ui.md)
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10

@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "id": "sandbox-demo.notes",
+  "publisher": "sandbox-demo",
+  "namespace": "sandbox-demo",
+  "name": "Sandbox Notes",
+  "description": "Exercise workspace storage from the local sandbox worker.",
+  "version": "0.1.0",
+  "platformApi": {"minimum": "1.0.0", "maximumExclusive": "2.0.0"},
+  "modules": [{"id": "sandbox-notes", "type": "workspace.page", "title": "Sandbox Notes", "entry": "ui/notes.json"}],
+  "permissions": {"scopes": ["storage:read", "storage:write"]},
+  "runtime": {"type": "declarative"},
+  "storage": {"collections": [{"name": "notes", "schemaPath": "schemas/note.json", "schemaVersion": 1}]}
+}

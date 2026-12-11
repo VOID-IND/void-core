@@ -38,3 +38,19 @@ VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs
 ```
 
 The browser test signs in through the UI, approves both installations, draws and reopens real records, attempts a cross-workspace read, and exercises disable, enable and uninstall. It also creates and reopens the Core projects list during the lifecycle. A successful run leaves the test installations in their final states.
+
+## Optional sandbox UI fixture
+
+```sh
+VOID_SANDBOX_DEMO=1 bash examples/orbit-canvas/dev.sh
+```
+
+This also offers a test-only **Sandbox Notes** package in both workspaces. Approve its storage scopes from **Apps** and open it from the sidebar. The sandbox smoke test runs against a fresh instance and covers real consent, storage, network and DOM isolation, and revocation while the frame is open.
+
+```sh
+orbit_test_tools=$(mktemp -d)
+npm install --prefix "$orbit_test_tools" playwright-core@1.66.0
+VOID_PLAYWRIGHT_MODULE="$orbit_test_tools/node_modules/playwright-core/index.mjs" \
+  VOID_SANDBOX_SCREENSHOTS=/tmp/void-sandbox-screens \
+  node apps/web/scripts/test-sandbox-ui.mjs
+```

@@ -41,6 +41,11 @@ export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$web_port" FRONTEND_ORIGIN="http://
 export NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED=true NEXT_PUBLIC_LOCAL_APP_CATALOG_ENABLED=true
 export SUPABASE_URL= SUPABASE_ANON_KEY= SUPABASE_SERVICE_ROLE_KEY= GEMINI_API_KEY= VOID_AGENT_PASSWORD=
 export GOOGLE_CLIENT_ID= GOOGLE_CLIENT_SECRET= RESEND_API_KEY= SMTP_HOST=
+export SANDBOXED_EXTENSION_UI_ENABLED=false NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED=false
+if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
+  export SANDBOXED_EXTENSION_UI_ENABLED=true NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED=true
+  node apps/api/tests/fixtures/sandbox-panel/stage.mjs "$demo/sandbox-panel"
+fi
 
 (cd apps/api && .venv/bin/alembic upgrade head)
 read -r workspace_a workspace_b seed_token <<< "$(PYTHONPATH=apps/api apps/api/.venv/bin/python examples/orbit-canvas/seed_local.py)"
@@ -58,6 +63,10 @@ done
 for workspace in "$workspace_a" "$workspace_b"; do
   VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
     examples/orbit-canvas "$NEXT_PUBLIC_API_URL" "$workspace"
+  if [[ "$SANDBOXED_EXTENSION_UI_ENABLED" == true ]]; then
+    VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
+      "$demo/sandbox-panel" "$NEXT_PUBLIC_API_URL" "$workspace"
+  fi
 done
 
 printf '\nOpen %s/login\nLocal login: canvas-owner@example.com / void-local-canvas\nLogs: %s\n\n' "$NEXT_PUBLIC_APP_URL" "$demo"

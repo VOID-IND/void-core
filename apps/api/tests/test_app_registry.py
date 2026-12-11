@@ -936,3 +936,135 @@ async def test_whiteboard_storage_and_availability_respect_workspace_boundaries(
     events = data(await registry.client.get(f"{installation}/events", headers=manager))
     assert [event["action"] for event in events] == ["revoke", "enable", "disable", "install"]
     assert data(await registry.client.get(second_modules, headers=second_manager))["items"]
+
+
+@pytest.fixture
+def sandbox_package():
+    fixture = Path(__file__).parent / "fixtures/sandbox-panel"
+    manifest = json.loads((fixture / "void.manifest.json").read_bytes())
+    namespace = f"sandbox-{uuid4().hex[:8]}"
+    manifest.update(id=f"{namespace}.notes", publisher=namespace, namespace=namespace)
+    files = {
+        "ui/notes.json": {
+            "hostVersion": 1, "type": "sandbox-worker", "collection": "notes",
+            "script": (fixture / "worker.js").read_text(),
+        },
+        "schemas/note.json": json.loads((fixture / "schemas/note.json").read_bytes()),
+    }
+    return manifest, files
+
+
+async def test_sandbox_admission_is_local_opt_in_and_workspace_only(registry, sandbox_package, monkeypatch):
+    manifest, files = sandbox_package
+    publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
+    release = data(await registry.publish(publisher["id"], manifest))
+    artifact = package_for(manifest, files)
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", False)
+    assert (await registry.upload(publisher["id"], release["id"], artifact)).status_code == 422
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", True)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assert (await registry.upload(publisher["id"], release["id"], artifact)).status_code == 422
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "FRONTEND_ORIGIN", "https://void.example")
+    assert (await registry.upload(publisher["id"], release["id"], artifact)).status_code == 422
+    monkeypatch.setattr(settings, "FRONTEND_ORIGIN", "http://127.0.0.1:3316")
+    invalid = deepcopy(manifest)
+    invalid["version"] = "0.1.1"
+    invalid["modules"][0]["type"] = "project.tab"
+    invalid["permissions"]["scopes"].append("projects:read")
+    project_release = data(await registry.publish(publisher["id"], invalid))
+    assert (await registry.upload(publisher["id"], project_release["id"], package_for(invalid, files))).status_code == 422
+    data(await registry.upload(publisher["id"], release["id"], artifact))
+
+
+async def test_sandbox_source_and_storage_are_bound_to_consent_workspace_and_revision(
+    registry, db_sessions, sandbox_package, monkeypatch,
+):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "FRONTEND_ORIGIN", "http://127.0.0.1:3316")
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", True)
+    manifest, files = sandbox_package
+    manifest["modules"].append(dict(manifest["modules"][0], id="other-notes", title="Other notes"))
+    publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
+    async with db_sessions() as db:
+        db.add(WorkspaceMembership(workspace_id=registry.second_workspace.id, user_id=registry.publisher.id, role="member"))
+        await db.commit()
+    release, artifact = await offered_package(registry, publisher, manifest, files)
+    data(await registry.offer(publisher["id"], release["id"], registry.second_workspace))
+
+    def module_path(workspace, installation_id):
+        return f"/workspaces/{workspace.id}/modules/{installation_id}/sandbox-notes/sandbox"
+
+    a = session_headers(registry.administrator)
+    b = session_headers(registry.second_owner)
+    modules = f"/api/v1/extension-host/workspaces/{registry.workspace.id}/modules"
+    assert data(await registry.client.get(modules, headers=a))["items"] == []
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    second = await install_for(registry, release, artifact, registry.second_workspace, registry.second_owner)
+    source = f"/api/v1/extension-host{module_path(registry.workspace, installed['id'])}"
+    path = f"{STORAGE}{module_path(registry.workspace, installed['id'])}/records"
+    source_request = await registry.client.get(source, headers=a, params={"revision": installed["revision"]})
+    assert data(source_request) == {"script": files["ui/notes.json"]["script"], "can_write": True}
+    assert source_request.headers["Cache-Control"] == "no-store"
+    assert "script" not in data(await registry.client.get(modules, headers=a))["items"][0]
+    params = {"revision": installed["revision"]}
+    assert (await registry.client.get(source, headers=b, params=params)).status_code == 403
+    assert (await registry.client.get(source, headers=session_headers(registry.private_member), params=params)).status_code == 403
+    assert (await registry.client.post(path, headers=a, params=params, json={"other": "invalid"})).status_code == 422
+    record = data(await registry.client.post(path, headers=a, params=params, json={"text": "Workspace A"}), 201)
+    assert data(await registry.client.get(path, headers=a, params=params))["items"] == [record]
+    other_module = path.replace("/sandbox-notes/", "/other-notes/")
+    assert data(await registry.client.get(other_module, headers=a, params=params))["items"] == []
+    assert (await registry.client.get(f"{other_module}/{record['id']}", headers=a, params=params)).status_code == 404
+    second_path = f"{STORAGE}{module_path(registry.second_workspace, second['id'])}/records"
+    second_params = {"revision": second["revision"]}
+    assert data(await registry.client.get(second_path, headers=b, params=second_params))["items"] == []
+    assert (await registry.client.get(f"{second_path}/{record['id']}", headers=b, params=second_params)).status_code == 404
+    old_module_in_b = f"{STORAGE}{module_path(registry.second_workspace, installed['id'])}/records"
+    assert (await registry.client.get(old_module_in_b, headers=b, params=params)).status_code == 404
+    credential = storage_auth(await mint(registry, installed, ["storage:read"]))
+    assert (await registry.client.get(f"{NOTES}/{record['id']}", headers=credential)).status_code == 404
+
+    manage = f"{registry.workspace_path(registry.workspace, 'installations')}/{installed['id']}"
+    paused = data(await registry.client.post(
+        f"{manage}/availability", headers=a, json={"expected_revision": installed["revision"], "enabled": False},
+    ))
+    assert (await registry.client.head(source, headers=a, params=params)).status_code == 404
+    assert (await registry.client.post(path, headers=a, params=params, json={"text": "Blocked"})).status_code == 404
+    resumed = data(await registry.client.post(
+        f"{manage}/availability", headers=a, json={"expected_revision": paused["revision"], "enabled": True},
+    ))
+    assert (await registry.client.head(source, headers=a, params=params)).status_code == 409
+    new_params = {"revision": resumed["revision"]}
+    assert (await registry.client.head(source, headers=a, params=new_params)).status_code == 204
+    assert data(await registry.client.get(f"{path}/{record['id']}", headers=a, params=new_params)) == record
+
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", False)
+    assert data(await registry.client.get(modules, headers=a))["items"] == []
+    assert (await registry.client.get(source, headers=a, params=new_params)).status_code == 404
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", True)
+    data(await registry.client.post(
+        f"{ROOT}/publishers/{publisher['id']}/versions/{release['id']}/artifact/revoke",
+        headers=session_headers(registry.publisher),
+    ))
+    assert (await registry.client.head(source, headers=a, params=new_params)).status_code == 404
+    assert (await registry.client.get(path, headers=a, params=new_params)).status_code == 404
+
+
+async def test_sandbox_read_only_consent_disallows_writes(registry, sandbox_package, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "FRONTEND_ORIGIN", "http://127.0.0.1:3316")
+    monkeypatch.setattr(settings, "SANDBOXED_EXTENSION_UI_ENABLED", True)
+    manifest, files = sandbox_package
+    manifest["permissions"]["scopes"] = ["storage:read"]
+    publisher = data(await registry.create_publisher(slug=manifest["publisher"], namespace=manifest["namespace"]), 201)
+    release, artifact = await offered_package(registry, publisher, manifest, files)
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    manager = session_headers(registry.administrator)
+    base = f"/workspaces/{registry.workspace.id}/modules/{installed['id']}/sandbox-notes/sandbox"
+    params = {"revision": installed["revision"]}
+    assert not data(await registry.client.get(f"/api/v1/extension-host{base}", headers=manager, params=params))["can_write"]
+    # The browser bridge and server independently enforce the same write capability.
+    assert (await registry.client.post(
+        f"{STORAGE}{base}/records", headers=manager, params=params, json={"text": "Blocked"},
+    )).status_code == 403

@@ -1,5 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local sandbox worker UI · 2026-12-11
+
+- Run `VOID_SANDBOX_DEMO=1 bash examples/orbit-canvas/dev.sh` and install **Sandbox Notes** through the local **Apps** catalog. The fixture stages in both isolated local workspaces. Use the [browser test instructions](../../examples/orbit-canvas/README.md) on a fresh demo.
+- The worker runs in an opaque-origin frame under restrictive CSP. Core owns the message port and limits it to record operations bound to the authorized workspace, installation, contribution and revision. PostgreSQL uses existing extension records with one partition per sandbox contribution.
+- The full local API suite passed 93 tests and Alembic found no schema drift. Five VDK tests passed. Chrome covered browser capability restrictions, escaped content, two-workspace storage and an open iframe closed by revocation in another tab. The existing Canvas browser lifecycle also passed.
+- Preview requires explicit local API and web flags. Hosted distribution and broader UI primitives remain on the platform roadmap. See [ADR 0014](../decisions/0014-sandbox-worker-ui.md).
+
+
 ## Local ORBIT Canvas browser lifecycle · 2026-12-11
 
 - Run `bash examples/orbit-canvas/dev.sh` from the repository root. The launcher creates a new loopback PostgreSQL database and stages the separately packaged VDK release in Canvas Lab A and B. Install from **Apps** using explicit scope approval. See the [manual steps and Chrome test](../../examples/orbit-canvas/README.md).

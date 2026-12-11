@@ -9,10 +9,11 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from src.core.config import settings
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.project import Project
 from src.models.user import User
-from src.schemas.declarative_host import BoardModule, HostedModule, ModuleDescriptor
+from src.schemas.declarative_host import BoardModule, HostedModule, ModuleDescriptor, SandboxModule
 from src.schemas.extension_manifest import Contribution, ExtensionManifest
 from src.services.app_artifact import read_board_modules
 from src.services.app_registry_service import AppRegistryService
@@ -32,6 +33,7 @@ class ResolvedBoard:
     view: HostedModule
     storage: StorageContext
     collection: str
+    descriptor: ModuleDescriptor
 
 
 class DeclarativeHost:
@@ -66,6 +68,7 @@ class DeclarativeHost:
     ) -> HostedModule:
         return HostedModule(
             installation_id=installation.id, version_id=installation.version_id, module_id=module.id,
+            installation_revision=installation.revision,
             title=module.title, type=board.type, lanes=board.lanes if isinstance(board, BoardModule) else [],
             can_write=surface.can_write and "storage:write" in installation.approved_scopes,
         )
@@ -108,13 +111,13 @@ class DeclarativeHost:
                 continue
             for module in candidates:
                 board = boards.get(module.entry)
-                if board is not None:
+                if board is not None and (not isinstance(board, SandboxModule) or settings.sandbox_ui_available):
                     found.append(self._view(installation, surface, module, board))
         return found, cursor
 
     async def resolve(
         self, actor: User, workspace_id: UUID, installation_id: UUID, module_id: str, project_id: UUID | None,
-        *, write: bool = False,
+        *, write: bool = False, revision: int | None = None,
     ) -> ResolvedBoard:
         surface = await self.surface(actor, workspace_id, project_id)
         if write and not surface.can_write:
@@ -130,6 +133,9 @@ class DeclarativeHost:
         )
         if installation is None:
             raise HTTPException(status_code=404, detail="Active installation not found.")
+
+        if revision is not None and installation.revision != revision:
+            raise HTTPException(status_code=409, detail="The app installation changed.")
 
         required = {"storage:read"}
         if project_id is not None:
@@ -165,11 +171,17 @@ class DeclarativeHost:
         collections = {collection.name: collection for collection in manifest.storage.collections}
         if board is None or board.collection not in collections:
             raise HTTPException(status_code=404, detail="Hosted board not found.")
+        if isinstance(board, SandboxModule):
+            if not settings.sandbox_ui_available or project_id is not None:
+                raise HTTPException(status_code=404, detail="Sandbox module unavailable.")
+            context_key = f"ui:{module.id}"
+        else:
+            context_key = surface.context_key
         return ResolvedBoard(
             view=self._view(installation, surface, module, board),
             storage=StorageContext(
                 workspace_id, installation.id, artifact_id, {board.collection: collections[board.collection]},
-                context_key=surface.context_key,
+                context_key=context_key,
             ),
-            collection=board.collection,
+            collection=board.collection, descriptor=board,
         )
