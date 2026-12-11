@@ -1,5 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local developer portal · 2026-12-11
+
+- Revision `0019_developer_portal` adds publisher-owned repository links pinned to a numeric GitHub identity. Use **Developer portal** to create a verified publisher, link an operator-approved separate repository and submit a VDK package for the selected workspace. **Release history** shows the independent review result and note.
+- Run `VOID_DEVELOPER_DEMO=1 bash examples/orbit-canvas/dev.sh` for disposable loopback services, separate publisher and reviewer accounts, and a synthetic GitHub repository. The launcher prints the fixture package path. See the [manual and Chrome walkthrough](../../examples/orbit-canvas/README.md#optional-developer-portal-demo).
+- All 101 API tests passed on local PostgreSQL. Alembic reported no drift and the empty-state upgrade/downgrade/re-upgrade passed. Chrome verified publisher onboarding, repository linking, package upload, independent approval and persisted status. The dashboard was inspected at mobile, tablet and desktop widths.
+- Repository authorization uses the existing local operator mapping and server-side GitHub credentials. Automated verification uses the GitHub fixture. OAuth onboarding and repository transfer tooling remain future work. [Developer portal ADR](../decisions/0016-developer-portal-repository-links.md)
+
+
 ## Local private marketplace · 2026-12-11
 
 - Revision `0018_private_marketplace` stores GitHub repository identity, commit SHA, artifact digest and workspace-scoped review decisions. The VDK submits under the publisher's account. A separate verified workspace manager can approve an offer, followed by the existing install consent.

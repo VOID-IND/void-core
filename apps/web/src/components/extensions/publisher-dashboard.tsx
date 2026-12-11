@@ -1,0 +1,292 @@
+"use client";
+
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { WorkspaceItem } from "@/components/providers/workspace-provider";
+import { extensionRequest } from "./extension-client";
+
+type Publisher = { id: string; name: string; slug: string; namespace: string };
+type RepoLink = { id: string; app_key: string; repository: string };
+type Submission = {
+  id: string;
+  repository: string;
+  commit_sha: string;
+  status: "pending" | "approved" | "rejected";
+  review_note: string | null;
+  version: { version: string; manifest: { name: string } };
+};
+
+const field = "mt-1 block w-full min-w-0 rounded-md border border-border-primary bg-canvas px-3 py-2 text-sm text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-secondary";
+const panel = "min-w-0 space-y-4 border border-border-primary bg-surface-primary p-4";
+const pageSize = 25;
+const statusLabel: Record<Submission["status"], string> = {
+  pending: "Pending review", approved: "Approved", rejected: "Rejected",
+};
+
+function post(body: object): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+async function listAll<T extends { id: string }>(path: string) {
+  const items: T[] = [];
+  let before: string | undefined;
+  do {
+    const params = new URLSearchParams({ limit: "100" });
+    if (before) params.set("before", before);
+    const rows = await extensionRequest<T[]>(`${path}?${params}`);
+    items.push(...rows);
+    before = rows.length === 100 ? rows.at(-1)?.id : undefined;
+  } while (before);
+  return items;
+}
+
+function LinkedPublisher({ publisher, workspace, actorId }: {
+  publisher: Publisher; workspace: WorkspaceItem; actorId: string;
+}) {
+  const [repositoryId, setRepositoryId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const client = useQueryClient();
+  const base = `/developer-portal/publishers/${publisher.id}`;
+  const linksKey = ["developer-repositories", actorId, publisher.id];
+  const releasesKey = ["developer-submissions", actorId, publisher.id, workspace.id];
+  const repositories = useQuery({
+    queryKey: linksKey, queryFn: () => listAll<RepoLink>(`${base}/repositories`), retry: false,
+  });
+  const releases = useInfiniteQuery({
+    queryKey: releasesKey,
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(pageSize) });
+      if (pageParam) params.set("before", pageParam);
+      return extensionRequest<Submission[]>(`${base}/workspaces/${workspace.id}/submissions?${params}`);
+    },
+    getNextPageParam: (last) => last.length === pageSize ? last.at(-1)?.id : undefined,
+    retry: false,
+  });
+  const links = repositories.data ?? [];
+  const selected = links.find((link) => link.id === repositoryId) ?? links[0];
+
+  async function act(operation: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      await operation();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not complete the publisher action.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function linkRepository(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    void act(async () => {
+      const link = await extensionRequest<RepoLink>(`${base}/repositories`, post({
+        app_key: String(values.get("app_key")).trim(),
+        repository: String(values.get("repository")).trim(),
+      }));
+      client.setQueryData<RepoLink[]>(linksKey, (items) => [
+        link, ...(items ?? []).filter((item) => item.id !== link.id),
+      ]);
+      setRepositoryId(link.id);
+      setFeedback(`${link.repository} linked.`);
+      form.reset();
+    });
+  }
+
+  function submitRelease(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const packageFile = values.get("package");
+    if (!(packageFile instanceof File) || packageFile.size === 0 || packageFile.size > 512 * 1024) {
+      setFeedback("");
+      setError("Select a .voidapp package of up to 512 KiB.");
+      return;
+    }
+    void act(async () => {
+      const params = new URLSearchParams({
+        workspace_id: workspace.id, commit_sha: String(values.get("commit_sha")).trim().toLowerCase(),
+      });
+      const result = await extensionRequest<Submission>(`${base}/repositories/${selected.id}/submissions?${params}`, {
+        method: "POST", headers: { "Content-Type": "application/zip" }, body: packageFile,
+      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: releasesKey }),
+        client.invalidateQueries({ queryKey: ["marketplace-submissions", workspace.id] }),
+      ]);
+      setFeedback(`${result.version.manifest.name} ${result.version.version} · ${statusLabel[result.status]}`);
+      form.reset();
+    });
+  }
+
+  return (
+    <div className="space-y-5">
+      {(error || repositories.isError) && <p role="alert" className="text-sm text-semantic-danger">{error || repositories.error?.message}</p>}
+      {feedback && <p role="status" className="text-sm text-text-primary">{feedback}</p>}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section aria-label="GitHub repositories" className={panel}>
+          <h2 className="text-base font-semibold">GitHub repositories</h2>
+          {repositories.isPending && <p role="status" className="text-sm text-text-secondary">Loading links…</p>}
+          {links.length > 0 && (
+            <ul className="divide-y divide-border-subtle">
+              {links.map((link) => (
+                <li key={link.id} className="space-y-0.5 py-2 text-sm">
+                  <p className="break-words font-medium">{link.app_key}</p>
+                  <a href={`https://github.com/${link.repository}`} target="_blank" rel="noreferrer"
+                    className="break-all text-xs text-text-secondary underline underline-offset-4">{link.repository}</a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form onSubmit={linkRepository} className="space-y-3">
+            <label className="block text-sm text-text-secondary">App ID
+              <input className={field} name="app_key" required maxLength={81} placeholder={`${publisher.namespace}.app-name`} />
+            </label>
+            <label className="block text-sm text-text-secondary">GitHub repository
+              <input className={field} name="repository" required maxLength={140} placeholder="owner/repository" />
+            </label>
+            <Button size="sm" type="submit" disabled={busy}>Link repository</Button>
+          </form>
+        </section>
+        <section aria-label="Submit a release" className={panel}>
+          <h2 className="text-base font-semibold">Submit a release</h2>
+          {!selected ? <p className="text-sm text-text-secondary">Link an approved repository to submit a release.</p> : (
+            <form onSubmit={submitRelease} className="space-y-3">
+              <label className="block text-sm text-text-secondary">Linked repository
+                <select className={field} value={selected.id} disabled={busy}
+                  onChange={(event) => setRepositoryId(event.target.value)}>
+                  {links.map((link) => <option key={link.id} value={link.id}>{link.app_key} · {link.repository}</option>)}
+                </select>
+              </label>
+              <label className="block text-sm text-text-secondary">Commit SHA
+                <input className={field} name="commit_sha" required minLength={40} maxLength={40}
+                  pattern="[0-9a-fA-F]{40}" spellCheck={false} />
+              </label>
+              <label className="block text-sm text-text-secondary">Release package
+                <input className={field} name="package" type="file" accept=".voidapp,application/zip" required />
+              </label>
+              <Button size="sm" type="submit" disabled={busy}>Submit for review</Button>
+            </form>
+          )}
+        </section>
+      </div>
+      <section aria-label="Release history" className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Release history</h2>
+          <Button size="sm" variant="secondary" disabled={releases.isFetching} onClick={() => void releases.refetch()}>Refresh status</Button>
+        </div>
+        {releases.isPending && <p role="status" className="text-sm text-text-secondary">Loading submissions…</p>}
+        {releases.isError && <p role="alert" className="text-sm text-semantic-danger">{releases.error.message}</p>}
+        {releases.isSuccess && releases.data.pages[0]?.length === 0 && (
+          <p className="text-sm text-text-secondary">No releases submitted to this workspace.</p>
+        )}
+        {!!releases.data?.pages[0]?.length && (
+          <ul className="divide-y divide-border-primary">
+            {releases.data.pages.flat().map((item) => (
+              <li key={item.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm">
+                <div className="min-w-0 space-y-1">
+                  <p className="break-words font-medium">{item.version.manifest.name} {item.version.version}</p>
+                  <a className="break-all text-xs text-text-secondary underline underline-offset-4" target="_blank" rel="noreferrer"
+                    href={`https://github.com/${item.repository}/tree/${item.commit_sha}`}>{item.repository} · {item.commit_sha.slice(0, 12)}</a>
+                  {item.review_note && <p className="break-words text-text-secondary">{item.review_note}</p>}
+                </div>
+                <p className="text-text-primary">{statusLabel[item.status]}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {releases.hasNextPage && <Button size="sm" variant="secondary" disabled={releases.isFetching}
+          onClick={() => void releases.fetchNextPage()}>Load more releases</Button>}
+      </section>
+    </div>
+  );
+}
+
+export function PublisherDashboard({ actorId, workspace }: { actorId: string; workspace: WorkspaceItem }) {
+  const [publisherId, setPublisherId] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const client = useQueryClient();
+  const key = ["developer-publishers", actorId];
+  const publishers = useQuery({
+    queryKey: key, queryFn: () => listAll<Publisher>("/app-registry/publishers"), retry: false,
+  });
+  const choices = publishers.data ?? [];
+  const selected = choices.find((publisher) => publisher.id === publisherId) ?? choices[0];
+  const showOnboarding = creating || (publishers.isSuccess && !selected);
+
+  async function createPublisher(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const values = new FormData(event.currentTarget);
+    try {
+      const publisher = await extensionRequest<Publisher>("/app-registry/publishers", post({
+        name: String(values.get("name")).trim(), slug: String(values.get("slug")).trim(),
+        namespace: String(values.get("namespace")).trim(),
+      }));
+      client.setQueryData<Publisher[]>(key, (items) => [publisher, ...(items ?? [])]);
+      setPublisherId(publisher.id);
+      setCreating(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the publisher.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Developer portal</h1>
+        <p className="text-sm text-text-secondary">Review workspace · {workspace.name}</p>
+      </header>
+      {publishers.isPending && <p role="status" className="text-sm text-text-secondary">Loading publishers…</p>}
+      {publishers.isError && <p role="alert" className="text-sm text-semantic-danger">{publishers.error.message}</p>}
+      {selected && !creating && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block min-w-0 flex-auto text-sm text-text-secondary">Publisher
+            <select className={field} value={selected.id} onChange={(event) => setPublisherId(event.target.value)}>
+              {choices.map((publisher) => <option key={publisher.id} value={publisher.id}>{publisher.name} · {publisher.namespace}</option>)}
+            </select>
+          </label>
+          <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>New publisher</Button>
+        </div>
+      )}
+      {showOnboarding ? (
+        <section className={panel} aria-label="Publisher onboarding">
+          <h2 className="text-base font-semibold">Create a publisher</h2>
+          <form onSubmit={createPublisher} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-sm text-text-secondary">Publisher name
+                <input className={field} name="name" required maxLength={80} />
+              </label>
+              <label className="text-sm text-text-secondary">Publisher slug
+                <input className={field} name="slug" required maxLength={40} />
+              </label>
+              <label className="text-sm text-text-secondary">App namespace
+                <input className={field} name="namespace" required maxLength={40} />
+              </label>
+            </div>
+            {error && <p role="alert" className="text-sm text-semantic-danger">{error}</p>}
+            <div className="flex gap-2">
+              {selected && <Button variant="secondary" size="sm" type="button" disabled={busy}
+                onClick={() => { setCreating(false); setError(""); }}>Cancel</Button>}
+              <Button size="sm" type="submit" disabled={busy}>Create publisher</Button>
+            </div>
+          </form>
+        </section>
+      ) : selected && <LinkedPublisher key={`${selected.id}:${workspace.id}`} publisher={selected} workspace={workspace} actorId={actorId} />}
+    </div>
+  );
+}

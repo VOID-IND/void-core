@@ -20,6 +20,8 @@ Revision `0017_app_availability` permits a verified installation to be disabled 
 
 Revision `0018_private_marketplace` adds workspace-specific submissions with a composite foreign key to the verified artifact digest. Approval records the reviewer and creates a workspace offer transactionally. Downgrade is limited to empty marketplace review history.
 
+Revision `0019_developer_portal` adds `publisher_repositories`. Each link pins a verified GitHub numeric identity to a unique registry app ID and an owning publisher. Downgrade requires empty link history.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

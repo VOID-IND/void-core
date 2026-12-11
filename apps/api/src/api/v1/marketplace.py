@@ -44,7 +44,7 @@ Marketplace = Annotated[MarketplaceService, Depends(marketplace_service)]
 SUBMISSIONS = "/workspaces/{workspace_id}/submissions"
 
 
-def _response(submission: MarketplaceSubmission, release: RegistryAppVersion) -> SubmissionResponse:
+def submission_response(submission: MarketplaceSubmission, release: RegistryAppVersion) -> SubmissionResponse:
     return SubmissionResponse(
         id=submission.id, workspace_id=submission.workspace_id, version=AppVersionResponse.model_validate(release),
         artifact_digest=submission.artifact_digest, repository_id=submission.repository_id,
@@ -57,7 +57,7 @@ def _response(submission: MarketplaceSubmission, release: RegistryAppVersion) ->
 @router.post(SUBMISSIONS, response_model=ResponseEnvelope[SubmissionResponse], status_code=201)
 async def submit_release(workspace_id: UUID, payload: SubmissionCreate, actor: Actor, marketplace: Marketplace):
     submission, release = await marketplace.submit(actor, workspace_id, payload)
-    return ResponseEnvelope(data=_response(submission, release))
+    return ResponseEnvelope(data=submission_response(submission, release))
 
 
 @router.get(SUBMISSIONS, response_model=ResponseEnvelope[list[SubmissionResponse]])
@@ -66,7 +66,7 @@ async def list_submissions(
     status: ReviewStatus | None = None, before: UUID | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ):
     rows = await marketplace.list(actor, workspace_id, status, before, limit)
-    return ResponseEnvelope(data=[_response(submission, release) for submission, release in rows])
+    return ResponseEnvelope(data=[submission_response(submission, release) for submission, release in rows])
 
 
 @router.post(f"{SUBMISSIONS}/{{submission_id}}/review", response_model=ResponseEnvelope[SubmissionResponse])
@@ -74,4 +74,4 @@ async def review_submission(
     workspace_id: UUID, submission_id: UUID, payload: SubmissionReview, actor: Actor, marketplace: Marketplace,
 ):
     submission, release = await marketplace.review(actor, workspace_id, submission_id, payload)
-    return ResponseEnvelope(data=_response(submission, release))
+    return ResponseEnvelope(data=submission_response(submission, release))

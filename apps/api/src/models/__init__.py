@@ -46,12 +46,14 @@ from src.models.app_registry import (
     WorkspaceInstallationEvent,
 )
 
+from src.models.developer_portal import PublisherRepository
 from src.models.marketplace import MarketplaceSubmission
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
 
 __all__ = [
     "Base",
     "MarketplaceSubmission",
+    "PublisherRepository",
     "ExtensionCollection",
     "ExtensionRecord",
     "ExtensionStorageCredential",

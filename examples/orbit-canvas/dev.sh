@@ -48,14 +48,18 @@ if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
 fi
 
 export PRIVATE_MARKETPLACE_ENABLED=false NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=false
+export DEVELOPER_PORTAL_ENABLED=false NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=false
 export MARKETPLACE_GITHUB_TOKEN= MARKETPLACE_GITHUB_REPOSITORIES='{}'
 api_dir=apps/api
 api_app=src.main:app
-if [[ "${VOID_MARKETPLACE_DEMO:-0}" == 1 ]]; then
+if [[ "${VOID_MARKETPLACE_DEMO:-0}" == 1 || "${VOID_DEVELOPER_DEMO:-0}" == 1 ]]; then
   export PRIVATE_MARKETPLACE_ENABLED=true NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=true
   export MARKETPLACE_GITHUB_REPOSITORIES='{"orbit.canvas":"void-ind/marketplace-demo-source"}'
   api_dir=apps/api/tests/fixtures
   api_app=marketplace_demo:app
+fi
+if [[ "${VOID_DEVELOPER_DEMO:-0}" == 1 ]]; then
+  export DEVELOPER_PORTAL_ENABLED=true NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=true
 fi
 
 (cd apps/api && .venv/bin/alembic upgrade head)
@@ -71,7 +75,10 @@ for attempt in $(seq 1 60); do
   fi
   sleep 1
 done
-if [[ "$PRIVATE_MARKETPLACE_ENABLED" == true ]]; then
+if [[ "$DEVELOPER_PORTAL_ENABLED" == true ]]; then
+  node packages/vdk/bin/void-vdk.mjs pack apps/api/tests/fixtures/note-board "$demo/orbit-canvas.voidapp"
+  printf '\nPublisher login: marketplace-publisher@example.com / void-local-canvas\nRelease package: %s\n' "$demo/orbit-canvas.voidapp"
+elif [[ "$PRIVATE_MARKETPLACE_ENABLED" == true ]]; then
   VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs submit-local \
     apps/api/tests/fixtures/note-board "$NEXT_PUBLIC_API_URL" "$workspace_a" \
     void-ind/marketplace-demo-source 1111111111111111111111111111111111111111

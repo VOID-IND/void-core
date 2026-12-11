@@ -3,11 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { extensionHostEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
+import { developerPortalEnabled, extensionHostEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
   LayoutPanelTop,
+  Code2,
   Trophy,
   CheckSquare,
   Calendar,
@@ -686,6 +687,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <Bot className="w-4 h-4 text-text-muted" />
                     <span>Void Agent</span>
                   </Link>
+                  {developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
+                    <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
+                      <Code2 aria-hidden className="w-4 h-4 text-text-muted" />
+                      <span>Developer portal</span>
+                    </Link>
+                  )}
                   <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
                     <UserCircle className="w-4 h-4 text-text-muted" />
                     <span>My Profile</span>

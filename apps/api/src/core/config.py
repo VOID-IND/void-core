@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     PRIVATE_APP_REGISTRY_ENABLED: bool = False
     SANDBOXED_EXTENSION_UI_ENABLED: bool = False
     PRIVATE_MARKETPLACE_ENABLED: bool = False
+    DEVELOPER_PORTAL_ENABLED: bool = False
     MARKETPLACE_GITHUB_REPOSITORIES: dict[str, str] = Field(default_factory=dict)
     MARKETPLACE_GITHUB_TOKEN: SecretStr | None = None
 

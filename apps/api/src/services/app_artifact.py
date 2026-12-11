@@ -10,7 +10,7 @@ from zlib import error as CompressionError
 from pydantic import ValidationError
 
 from src.schemas.declarative_host import ModuleDescriptor, SandboxModule, board_module
-from src.schemas.extension_manifest import parse_extension_manifest
+from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, ExtensionManifest, parse_extension_manifest
 from src.services.extension_storage_schema import canonical_json, collection_validator, json_object
 
 MAX_ARTIFACT_BYTES = 512 * 1024
@@ -49,6 +49,48 @@ def read_board_modules(payload: bytes, paths: set[str]) -> dict[str, ModuleDescr
     return modules
 
 
+def _package_members(archive: ZipFile) -> set[str]:
+    entries = archive.infolist()
+    # Manifest v1 has at most 16 module and 16 schema files, plus the manifest.
+    if len(entries) > 33 or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES:
+        raise ValueError("Artifact exceeds its member or expanded size limit.")
+    names = set()
+    for entry in entries:
+        kind = stat.S_IFMT(entry.external_attr >> 16)
+        if (
+            entry.orig_filename != entry.filename or entry.is_dir()
+            or kind not in (0, stat.S_IFREG) or entry.flag_bits & 1
+            or entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
+            or entry.file_size > MAX_MEMBER_BYTES
+            or entry.filename in names
+        ):
+            raise ValueError("Artifact contains a duplicate or unsupported member.")
+        names.add(entry.filename)
+
+    return names
+
+
+def _manifest_from_archive(archive: ZipFile, platform_api_version: str) -> ExtensionManifest:
+    if "manifest.json" not in archive.namelist():
+        raise ValueError("Artifact requires manifest.json.")
+    if archive.getinfo("manifest.json").file_size > MAX_MANIFEST_BYTES:
+        raise ValueError("Artifact manifest exceeds 64 KiB.")
+    return parse_extension_manifest(archive.read("manifest.json"), platform_api_version=platform_api_version)
+
+
+def read_package_manifest(raw: bytes, platform_api_version: str) -> ExtensionManifest:
+    if not raw or len(raw) > MAX_ARTIFACT_BYTES:
+        raise ValueError("Artifact must be at most 512 KiB.")
+    try:
+        with ZipFile(BytesIO(raw)) as archive:
+            _package_members(archive)
+            return _manifest_from_archive(archive, platform_api_version)
+    except ValidationError as exc:
+        raise ValueError("Artifact contains an invalid manifest.") from exc
+    except (BadZipFile, CompressionError, UnicodeError, RecursionError, OverflowError, EOFError) as exc:
+        raise ValueError("Artifact must be a valid declarative ZIP package.") from exc
+
+
 def verify_artifact(
     raw: bytes, expected_digest: str, manifest_digest: str, platform_api_version: str, *, allow_sandbox: bool = False,
 ) -> VerifiedArtifact:
@@ -60,28 +102,8 @@ def verify_artifact(
 
     try:
         with ZipFile(BytesIO(raw)) as archive:
-            entries = archive.infolist()
-            # Manifest v1 has at most 16 module and 16 schema files, plus the manifest.
-            if len(entries) > 33 or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES:
-                raise ValueError("Artifact exceeds its member or expanded size limit.")
-            names = set()
-            for entry in entries:
-                kind = stat.S_IFMT(entry.external_attr >> 16)
-                if (
-                    entry.orig_filename != entry.filename or entry.is_dir()
-                    or kind not in (0, stat.S_IFREG) or entry.flag_bits & 1
-                    or entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
-                    or entry.file_size > MAX_MEMBER_BYTES
-                    or entry.filename in names
-                ):
-                    raise ValueError("Artifact contains a duplicate or unsupported member.")
-                names.add(entry.filename)
-
-            if "manifest.json" not in names:
-                raise ValueError("Artifact requires manifest.json.")
-            manifest = parse_extension_manifest(
-                archive.read("manifest.json"), platform_api_version=platform_api_version
-            )
+            names = _package_members(archive)
+            manifest = _manifest_from_archive(archive, platform_api_version)
             if sha256(canonical_json(manifest.model_dump(mode="json"))).hexdigest() != manifest_digest:
                 raise ValueError("Artifact manifest does not match the published release.")
 

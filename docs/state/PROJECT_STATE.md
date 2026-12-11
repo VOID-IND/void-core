@@ -20,6 +20,8 @@
 
 - Added the local private marketplace pipeline in `0018_private_marketplace`. GitHub repository submissions pin a commit and artifact digest. Independent workspace review creates an offer through the existing consent flow. [Marketplace ADR](../decisions/0015-private-marketplace-review.md)
 
+- Added the local developer portal with publisher onboarding, GitHub repository links pinned by numeric identity, and transactional VDK package submission with workspace review history. Revision `0019_developer_portal` persists the links. [Developer portal ADR](../decisions/0016-developer-portal-repository-links.md)
+
 ## Current Status: Active Production Workspace OS (Phase 1–4 Capabilities Implemented)
 
 - **Date**: 2026-12-10
