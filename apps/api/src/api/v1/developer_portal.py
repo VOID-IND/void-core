@@ -1,4 +1,4 @@
-"""Loopback-only publisher developer portal API."""
+"""Publisher developer portal API."""
 
 from typing import Annotated
 from uuid import UUID
@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import read_bounded_body, require_private_app_registry
 from src.api.v1.app_registry import PLATFORM_API_VERSION
-from src.api.v1.marketplace import Actor, github_source, require_local_marketplace, submission_response
+from src.api.v1.marketplace import Actor, github_source, require_marketplace, submission_response
 from src.core.config import settings
 from src.core.database import get_db
 from src.schemas.common import ResponseEnvelope
@@ -36,7 +36,7 @@ def developer_portal(
 
 router = APIRouter(
     prefix="/developer-portal", tags=["Developer Portal"],
-    dependencies=[Depends(require_private_app_registry), Depends(require_local_marketplace), Depends(require_developer_portal)],
+    dependencies=[Depends(require_private_app_registry), Depends(require_marketplace), Depends(require_developer_portal)],
 )
 Portal = Annotated[DeveloperPortal, Depends(developer_portal)]
 Limit = Annotated[int, Query(ge=1, le=100)]

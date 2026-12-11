@@ -1,5 +1,11 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Hosted extension rollout · 2026-12-12
+
+- The existing localhost Supabase database is at `0022_build_logs`, with no Alembic schema drift. The ignored localhost environment files enable the extension flags and retain the existing database credentials.
+- Production source uses a dedicated Vercel Daemon project to consume the hosted build queue. The Vercel web and API projects remain separate. See the [deployment settings](../architecture/EXTENSION_ARCHITECTURE.md#hosted-extension-platform).
+- Publisher repo linking and submission require the operator mapping for the actual standalone GitHub repository and a read-only token where needed. The demo mapping is synthetic. Do not seed it into the shared workspace.
+
 ## Local build logs and cancellation · 2026-12-12
 
 - In **Developer portal → Builds**, use **View logs** to inspect each attempt. **Cancel build** is available while queued or running. Cancelled builds can be retried. The loopback demo has a delayed commit of 40 eights for cancellation testing. [Local walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)

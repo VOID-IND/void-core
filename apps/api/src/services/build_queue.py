@@ -15,6 +15,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.core.config import settings
 from src.models.developer_portal import PublisherBuild, PublisherBuildLog, PublisherRepository
 from src.models.scheduling import ScheduledJob
 from src.models.user import User
@@ -24,6 +25,8 @@ from src.services.github_build import BuildFailed, BuildUnavailable, build_packa
 from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
 
 BUILD_JOB = "build_github_release"
+LOCAL_BUILD_QUEUE = "github_builds"
+HOSTED_BUILD_QUEUE = "hosted_github_builds"
 LEASE = timedelta(seconds=90)
 CANCELLATION_POLL_SECONDS = 0.25
 logger = logging.getLogger(__name__)
@@ -79,7 +82,9 @@ class BuildQueue:
             return _response(*original)
 
         job = ScheduledJob(
-            publisher_build_id=build.id, queue_name="github_builds", job_type=BUILD_JOB,
+            publisher_build_id=build.id,
+            queue_name=HOSTED_BUILD_QUEUE if settings.hosted_extension_platform else LOCAL_BUILD_QUEUE,
+            job_type=BUILD_JOB,
             scheduled_for=func.now(), max_attempts=1,
         )
         self.db.add(job)
@@ -160,10 +165,11 @@ class Claim:
     attempt: int
 
 
-async def claim_build(db: AsyncSession) -> Claim | None:
+async def claim_build(db: AsyncSession, queue_name: str = LOCAL_BUILD_QUEUE) -> Claim | None:
     job = await db.scalar(
         select(ScheduledJob).where(
             ScheduledJob.job_type == BUILD_JOB, ScheduledJob.publisher_build_id.is_not(None),
+            ScheduledJob.queue_name == queue_name,
             or_(
                 and_(ScheduledJob.status == "queued", ScheduledJob.scheduled_for <= func.now()),
                 and_(ScheduledJob.status == "running", ScheduledJob.locked_until <= func.now()),
@@ -291,11 +297,12 @@ async def run_claim(
 
 async def build_worker_loop(
     sessions: async_sessionmaker[AsyncSession], source: GitHubSourceVerifier, platform_api_version: str,
+    *, queue_name: str = LOCAL_BUILD_QUEUE,
 ) -> None:
     while True:
         try:
             async with sessions.begin() as db:
-                claim = await claim_build(db)
+                claim = await claim_build(db, queue_name)
             if claim is not None:
                 await run_claim(sessions, source, platform_api_version, claim)
                 continue

@@ -18,7 +18,7 @@ from src.main import app
 from src.models.app_registry import RegistryAppArtifact
 from src.models.scheduling import ScheduledJob
 from src.models.user import User
-from src.services.build_queue import claim_build, run_claim
+from src.services.build_queue import HOSTED_BUILD_QUEUE, claim_build, run_claim
 from src.services.github_build import BUILDER
 from src.services.github_marketplace import GitHubSourceVerifier
 from src.services.scheduling_service import SchedulingService
@@ -145,6 +145,33 @@ async def test_publisher_link_requires_verified_ownership_and_allowlisted_own_na
     assert data(await portal.link(), 201) == link
     assert data(await reg.client.get(portal.repositories, headers=session_headers(reg.publisher))) == [link]
     assert (await reg.client.get(portal.repositories, headers=session_headers(reg.administrator))).status_code == 404
+
+
+async def test_hosted_portal_requires_opt_in_origin_and_worker(portal, monkeypatch, db_sessions):
+    reg = portal.registry
+    link = data(await portal.link(), 201)
+    origin = "https://void.example.com"
+    headers = {**session_headers(reg.publisher), "Origin": origin}
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "HOSTED_EXTENSION_FRONTEND_ORIGIN", origin)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    assert (await reg.client.get(portal.repositories, headers=headers)).status_code == 404
+    monkeypatch.setattr(settings, "HOSTED_EXTENSION_PLATFORM_ENABLED", True)
+    assert data(await reg.client.get(portal.repositories, headers=headers)) == [link]
+    bad_origin = {**headers, "Origin": "https://unrelated.vercel.app"}
+    assert (await reg.client.get(portal.repositories, headers=bad_origin)).status_code == 403
+    assert (await portal.build(link)).status_code == 404
+    monkeypatch.setattr(settings, "HOSTED_BUILD_WORKER_ENABLED", True)
+    assert data(await portal.build(link), 202)["status"] == "queued"
+    async with db_sessions.begin() as session:
+        assert await claim_build(session) is None
+        assert await claim_build(session, HOSTED_BUILD_QUEUE) is not None
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    assert (await reg.client.get(portal.repositories, headers=headers)).status_code == 404
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    monkeypatch.setattr(settings, "HOSTED_EXTENSION_FRONTEND_ORIGIN", "http://void.example.com")
+    assert (await reg.client.get(portal.repositories, headers=headers)).status_code == 404
 
 
 async def test_upload_and_history_require_link_ownership_and_workspace_membership(portal):

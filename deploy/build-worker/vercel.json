@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "mkdir -p public",
+  "outputDirectory": "public",
+  "daemons": {
+    "github-builds": {
+      "root": "worker",
+      "entrypoint": "Dockerfile",
+      "instances": { "hnd1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } }
+    }
+  }
+}

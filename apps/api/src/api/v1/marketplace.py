@@ -1,9 +1,9 @@
-"""Local private marketplace intake and independent workspace review."""
+"""Private marketplace intake and independent workspace review."""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_access_user, require_private_app_registry
@@ -19,9 +19,13 @@ from src.services.github_marketplace import GitHubSourceVerifier
 from src.services.marketplace import MarketplaceService
 
 
-def require_local_marketplace(response: Response) -> None:
+def require_marketplace(request: Request, response: Response) -> None:
     if not settings.marketplace_available:
         raise HTTPException(status_code=404, detail="Not Found")
+    if settings.hosted_extension_platform:
+        origin = request.headers.get("origin")
+        if origin is not None and origin != settings.HOSTED_EXTENSION_FRONTEND_ORIGIN:
+            raise HTTPException(status_code=403, detail="This origin is not authorized for marketplace access.")
     response.headers["Cache-Control"] = "no-store"
 
 
@@ -37,7 +41,7 @@ def marketplace_service(
 
 router = APIRouter(
     prefix="/marketplace", tags=["Private Marketplace"],
-    dependencies=[Depends(require_private_app_registry), Depends(require_local_marketplace)],
+    dependencies=[Depends(require_private_app_registry), Depends(require_marketplace)],
 )
 Actor = Annotated[User, Depends(get_current_access_user)]
 Marketplace = Annotated[MarketplaceService, Depends(marketplace_service)]

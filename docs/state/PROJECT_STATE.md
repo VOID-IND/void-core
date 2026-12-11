@@ -1,5 +1,10 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Hosted extension rollout · 2026-12-12
+
+- The existing Supabase workspace database used by localhost was migrated through `0022_build_logs` without changing its connection. The registry, marketplace, developer portal and build routes are enabled in that local stack.
+- The hosted source adds explicit HTTPS frontend/backend gates and a separate Vercel Daemon for production build jobs. The hosted worker and local API consume distinct queues, including when they share PostgreSQL. [Hosted platform ADR](../decisions/0020-hosted-extension-platform.md)
+
 ## Local build logs and cancellation · 2026-12-12
 
 - Revision `0022_build_logs` persists build stages and outcomes per attempt. Publishers can inspect previous attempts and cancel queued or running builds. Cancellation interrupts source retrieval or packaging and shares the publication lock, so a cancelled attempt cannot enter marketplace review. [Logs and cancellation ADR](../decisions/0019-local-build-logs-and-cancellation.md)

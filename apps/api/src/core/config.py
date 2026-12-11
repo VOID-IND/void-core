@@ -5,6 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 from urllib.parse import urlsplit
 
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "void"
@@ -16,29 +18,47 @@ class Settings(BaseSettings):
     PRIVATE_MARKETPLACE_ENABLED: bool = False
     DEVELOPER_PORTAL_ENABLED: bool = False
     GITHUB_BUILDS_ENABLED: bool = False
+    HOSTED_EXTENSION_PLATFORM_ENABLED: bool = False
+    HOSTED_EXTENSION_FRONTEND_ORIGIN: str = ""
+    HOSTED_BUILD_WORKER_ENABLED: bool = False
     MARKETPLACE_GITHUB_REPOSITORIES: dict[str, str] = Field(default_factory=dict)
     MARKETPLACE_GITHUB_TOKEN: SecretStr | None = None
 
     @property
-    def marketplace_available(self) -> bool:
-        if not self.PRIVATE_MARKETPLACE_ENABLED or self.ENVIRONMENT != "development":
-            return False
+    def local_extension_platform(self) -> bool:
         origin = urlsplit(self.FRONTEND_ORIGIN)
-        return origin.scheme in {"http", "https"} and origin.hostname in {"127.0.0.1", "::1", "localhost"}
+        return (self.ENVIRONMENT == "development" and not os.getenv("VERCEL") and origin.scheme in {"http", "https"}
+                and origin.hostname in LOOPBACK_HOSTS)
+
+    @property
+    def hosted_extension_platform(self) -> bool:
+        origin = urlsplit(self.HOSTED_EXTENSION_FRONTEND_ORIGIN)
+        deploy_environment = os.getenv("VERCEL_ENV", "production" if os.getenv("VERCEL") else self.ENVIRONMENT)
+        return (
+            self.HOSTED_EXTENSION_PLATFORM_ENABLED
+            and deploy_environment == "production"
+            and origin.scheme == "https"
+            and bool(origin.hostname) and origin.hostname not in LOOPBACK_HOSTS
+            and not (origin.username or origin.password or origin.path or origin.query or origin.fragment)
+        )
+
+    @property
+    def marketplace_available(self) -> bool:
+        return self.PRIVATE_MARKETPLACE_ENABLED and (self.local_extension_platform or self.hosted_extension_platform)
 
     @property
     def github_builds_available(self) -> bool:
         return (
             self.GITHUB_BUILDS_ENABLED and self.DEVELOPER_PORTAL_ENABLED and self.PRIVATE_APP_REGISTRY_ENABLED
-            and self.marketplace_available and not os.getenv("VERCEL")
+            and self.marketplace_available and (
+                self.local_extension_platform
+                or (self.hosted_extension_platform and self.HOSTED_BUILD_WORKER_ENABLED)
+            )
         )
 
     @property
     def sandbox_ui_available(self) -> bool:
-        if self.ENVIRONMENT != "development" or not self.SANDBOXED_EXTENSION_UI_ENABLED:
-            return False
-        origin = urlsplit(self.FRONTEND_ORIGIN)
-        return origin.scheme in {"http", "https"} and origin.hostname in {"127.0.0.1", "::1", "localhost"}
+        return self.SANDBOXED_EXTENSION_UI_ENABLED and (self.local_extension_platform or self.hosted_extension_platform)
 
     # Database
     # Default fallback to sqlite+aiosqlite for unit tests or local fallback, or Supabase PostgreSQL
