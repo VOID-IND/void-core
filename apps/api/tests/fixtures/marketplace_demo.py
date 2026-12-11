@@ -11,3 +11,4 @@ if not settings.marketplace_available:
     raise RuntimeError("The synthetic GitHub fixture requires the local marketplace preview.")
 
 app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(github_transport(fixture_files()))
+app.state.github_build_source = app.dependency_overrides[github_source]()

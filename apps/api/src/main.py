@@ -8,10 +8,13 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from src.core.config import settings
 from src.core.database import async_session_maker
+from src.api.v1.app_registry import PLATFORM_API_VERSION
 from src.api.v1.router import api_v1_router
 from src.api.v1.mcp import router as mcp_root_router
 from src.api.v1.oauth import router as oauth_root_router
 from src.services.scheduling_service import SchedulingService
+from src.services.build_queue import build_worker_loop
+from src.services.github_marketplace import GitHubSourceVerifier
 
 logger = logging.getLogger(__name__)
 
@@ -31,18 +34,18 @@ async def _reminder_worker_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    worker_task = None
+    workers = []
     if not os.getenv("VERCEL"):
-        worker_task = asyncio.create_task(_reminder_worker_loop())
+        workers.append(asyncio.create_task(_reminder_worker_loop()))
+    if settings.github_builds_available:
+        source = getattr(_app.state, "github_build_source", GitHubSourceVerifier())
+        workers.append(asyncio.create_task(build_worker_loop(async_session_maker, source, PLATFORM_API_VERSION)))
     try:
         yield
     finally:
-        if worker_task:
-            worker_task.cancel()
-            try:
-                await worker_task
-            except asyncio.CancelledError:
-                pass
+        for worker in workers:
+            worker.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
 
 
 app = FastAPI(

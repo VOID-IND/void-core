@@ -1,3 +1,5 @@
+import os
+
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
@@ -23,6 +25,13 @@ class Settings(BaseSettings):
             return False
         origin = urlsplit(self.FRONTEND_ORIGIN)
         return origin.scheme in {"http", "https"} and origin.hostname in {"127.0.0.1", "::1", "localhost"}
+
+    @property
+    def github_builds_available(self) -> bool:
+        return (
+            self.GITHUB_BUILDS_ENABLED and self.DEVELOPER_PORTAL_ENABLED and self.PRIVATE_APP_REGISTRY_ENABLED
+            and self.marketplace_available and not os.getenv("VERCEL")
+        )
 
     @property
     def sandbox_ui_available(self) -> bool:

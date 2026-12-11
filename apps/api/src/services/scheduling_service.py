@@ -527,6 +527,7 @@ class SchedulingService:
             .where(
                 ScheduledJob.status == "queued",
                 ScheduledJob.scheduled_for <= now,
+                ScheduledJob.job_type == "deliver_reminder",
             )
             .order_by(ScheduledJob.scheduled_for.asc())
             .with_for_update(skip_locked=True)

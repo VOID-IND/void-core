@@ -1,13 +1,22 @@
 "use client";
 
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceItem } from "@/components/providers/workspace-provider";
 import { extensionRequest, githubBuildsEnabled } from "./extension-client";
 
 type Publisher = { id: string; name: string; slug: string; namespace: string };
 type RepoLink = { id: string; app_key: string; repository: string };
+type Build = {
+  id: string;
+  repository: string;
+  commit_sha: string;
+  status: "queued" | "running" | "completed" | "failed";
+  attempts: number;
+  error: string | null;
+  submission_id: string | null;
+};
 type Submission = {
   id: string;
   repository: string;
@@ -24,6 +33,9 @@ const panel = "min-w-0 space-y-4 border border-border-primary bg-surface-primary
 const pageSize = 25;
 const statusLabel: Record<Submission["status"], string> = {
   pending: "Pending review", approved: "Approved", rejected: "Rejected",
+};
+const buildStatus: Record<Build["status"], string> = {
+  queued: "Queued", running: "Building", completed: "Submitted for review", failed: "Build failed",
 };
 
 function post(body: object): RequestInit {
@@ -53,6 +65,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
   const [feedback, setFeedback] = useState("");
   const client = useQueryClient();
   const base = `/developer-portal/publishers/${publisher.id}`;
+  const buildsPath = `${base}/workspaces/${workspace.id}/builds`;
   const linksKey = ["developer-repositories", actorId, publisher.id];
   const releasesKey = ["developer-submissions", actorId, publisher.id, workspace.id];
   const repositories = useQuery({
@@ -69,6 +82,27 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
     getNextPageParam: (last) => last.length === pageSize ? last.at(-1)?.id : undefined,
     retry: false,
   });
+  const builds = useInfiniteQuery({
+    queryKey: ["developer-builds", actorId, publisher.id, workspace.id],
+    enabled: githubBuildsEnabled,
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(pageSize) });
+      if (pageParam) params.set("before", pageParam);
+      return extensionRequest<Build[]>(`${buildsPath}?${params}`);
+    },
+    getNextPageParam: (last) => last.length === pageSize ? last.at(-1)?.id : undefined,
+    refetchInterval: (query) => query.state.data?.pages.some((page) =>
+      page.some((item) => item.status === "queued" || item.status === "running")) ? 1500 : false,
+    retry: false,
+  });
+  const completedBuilds = builds.data?.pages.flat().map((item) => item.submission_id).filter(Boolean).join(",");
+  useEffect(() => {
+    if (completedBuilds) {
+      void client.invalidateQueries({ queryKey: ["developer-submissions", actorId, publisher.id, workspace.id] });
+      void client.invalidateQueries({ queryKey: ["marketplace-submissions", workspace.id] });
+    }
+  }, [client, completedBuilds, actorId, publisher.id, workspace.id]);
   const links = repositories.data ?? [];
   const selected = links.find((link) => link.id === repositoryId) ?? links[0];
 
@@ -123,16 +157,20 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
         workspace_id: workspace.id, commit_sha: String(values.get("commit_sha")).trim().toLowerCase(),
       };
       const path = `${base}/repositories/${selected.id}`;
-      const result = build
-        ? await extensionRequest<Submission>(`${path}/builds`, post(params))
-        : await extensionRequest<Submission>(`${path}/submissions?${new URLSearchParams(params)}`, {
+      if (build) {
+        const result = await extensionRequest<Build>(`${path}/builds`, post(params));
+        await builds.refetch();
+        setFeedback(`Build request accepted for ${result.commit_sha.slice(0, 12)}.`);
+      } else {
+        const result = await extensionRequest<Submission>(`${path}/submissions?${new URLSearchParams(params)}`, {
           method: "POST", headers: { "Content-Type": "application/zip" }, body: packageFile,
         });
-      await Promise.all([
-        client.invalidateQueries({ queryKey: releasesKey }),
-        client.invalidateQueries({ queryKey: ["marketplace-submissions", workspace.id] }),
-      ]);
-      setFeedback(`${result.version.manifest.name} ${result.version.version} · ${statusLabel[result.status]}`);
+        await Promise.all([
+          client.invalidateQueries({ queryKey: releasesKey }),
+          client.invalidateQueries({ queryKey: ["marketplace-submissions", workspace.id] }),
+        ]);
+        setFeedback(`${result.version.manifest.name} ${result.version.version} · ${statusLabel[result.status]}`);
+      }
       form.reset();
     }).finally(() => setBuilding(false));
   }
@@ -182,7 +220,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
               </label>
               {githubBuildsEnabled && (
                 <Button size="sm" type="submit" value="build" disabled={busy}>
-                  {building ? "Building…" : "Build and submit"}
+                  {building ? "Queueing…" : "Build and submit"}
                 </Button>
               )}
               <label className="block text-sm text-text-secondary">Release package
@@ -194,6 +232,46 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
           )}
         </section>
       </div>
+      {githubBuildsEnabled && (
+        <section aria-label="Builds" className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Builds</h2>
+            <Button size="sm" variant="secondary" disabled={builds.isFetching}
+              onClick={() => void builds.refetch()}>Refresh builds</Button>
+          </div>
+          {builds.isPending && <p role="status" className="text-sm text-text-secondary">Loading builds…</p>}
+          {builds.isError && <p role="alert" className="text-sm text-semantic-danger">{builds.error.message}</p>}
+          {builds.isSuccess && builds.data.pages[0]?.length === 0 && (
+            <p className="text-sm text-text-secondary">No builds for this workspace.</p>
+          )}
+          {!!builds.data?.pages[0]?.length && (
+            <ul className="divide-y divide-border-primary">
+              {builds.data.pages.flat().map((item) => (
+                <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0 space-y-1">
+                    <a className="break-all text-text-secondary underline underline-offset-4" target="_blank" rel="noreferrer"
+                      href={`https://github.com/${item.repository}/tree/${item.commit_sha}`}>
+                      {item.repository} · <code>{item.commit_sha.slice(0, 12)}</code>
+                    </a>
+                    <p className="text-xs tabular-nums text-text-secondary" aria-live="polite">
+                      {buildStatus[item.status]}{item.attempts > 0 && ` · Attempt ${item.attempts}`}
+                    </p>
+                    {item.error && <p className="break-words text-semantic-danger">{item.error}</p>}
+                  </div>
+                  {item.status === "failed" && (
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(async () => {
+                      await extensionRequest<Build>(`${buildsPath}/${item.id}/retry`, post({ expected_attempt: item.attempts }));
+                      await builds.refetch();
+                    })}>Retry build</Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {builds.hasNextPage && <Button size="sm" variant="secondary" disabled={builds.isFetching}
+            onClick={() => void builds.fetchNextPage()}>Load older builds</Button>}
+        </section>
+      )}
       <section aria-label="Release history" className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Release history</h2>

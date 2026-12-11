@@ -12,9 +12,12 @@ from src.api.v1.marketplace import Actor, github_source, require_local_marketpla
 from src.core.config import settings
 from src.core.database import get_db
 from src.schemas.common import ResponseEnvelope
-from src.schemas.developer_portal import BuildReleaseRequest, RepositoryLinkCreate, RepositoryLinkResponse
+from src.schemas.developer_portal import (
+    BuildReleaseRequest, BuildResponse, RepositoryLinkCreate, RepositoryLinkResponse, RetryBuildRequest,
+)
 from src.schemas.marketplace import CommitSha, SubmissionResponse
 from src.services.app_artifact import MAX_ARTIFACT_BYTES
+from src.services.build_queue import BuildQueue
 from src.services.developer_portal import DeveloperPortal
 from src.services.github_marketplace import GitHubSourceVerifier
 
@@ -38,6 +41,7 @@ Portal = Annotated[DeveloperPortal, Depends(developer_portal)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 REPOSITORIES = "/publishers/{publisher_id}/repositories"
 SUBMISSIONS = "/publishers/{publisher_id}/workspaces/{workspace_id}/submissions"
+WORKSPACE_BUILDS = "/publishers/{publisher_id}/workspaces/{workspace_id}/builds"
 
 
 @router.post(REPOSITORIES, response_model=ResponseEnvelope[RepositoryLinkResponse], status_code=201)
@@ -88,19 +92,38 @@ async def list_publisher_submissions(
 
 
 def require_github_builds() -> None:
-    if not settings.GITHUB_BUILDS_ENABLED:
+    if not settings.github_builds_available:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
 @router.post(
     f"{REPOSITORIES}/{{link_id}}/builds",
-    response_model=ResponseEnvelope[SubmissionResponse], status_code=201,
+    response_model=ResponseEnvelope[BuildResponse], status_code=202,
     dependencies=[Depends(require_github_builds)],
 )
 async def build_release(
     publisher_id: UUID, link_id: UUID, payload: BuildReleaseRequest, actor: Actor, portal: Portal,
 ):
-    submission, release = await portal.build_release(
-        actor, publisher_id, link_id, payload.workspace_id, payload.commit_sha, PLATFORM_API_VERSION,
+    build = await BuildQueue(portal).enqueue(
+        actor, publisher_id, link_id, payload.workspace_id, payload.commit_sha,
     )
-    return ResponseEnvelope(data=submission_response(submission, release))
+    return ResponseEnvelope(data=build)
+
+
+@router.get(WORKSPACE_BUILDS, response_model=ResponseEnvelope[list[BuildResponse]], dependencies=[Depends(require_github_builds)])
+async def list_builds(
+    publisher_id: UUID, workspace_id: UUID, actor: Actor, portal: Portal, before: UUID | None = None, limit: Limit = 25,
+):
+    return ResponseEnvelope(data=await BuildQueue(portal).list(actor, publisher_id, workspace_id, before, limit))
+
+
+@router.post(
+    f"{WORKSPACE_BUILDS}/{{build_id}}/retry", response_model=ResponseEnvelope[BuildResponse], status_code=202,
+    dependencies=[Depends(require_github_builds)],
+)
+async def retry_build(
+    publisher_id: UUID, workspace_id: UUID, build_id: UUID, payload: RetryBuildRequest, actor: Actor, portal: Portal,
+):
+    return ResponseEnvelope(data=await BuildQueue(portal).retry(
+        actor, publisher_id, workspace_id, build_id, payload.expected_attempt,
+    ))

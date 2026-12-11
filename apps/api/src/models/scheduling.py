@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional, Any, Dict
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.dialects.postgresql import UUID, JSONB
-from sqlalchemy import String, Text, Integer, Boolean, DateTime, ForeignKey, Index
+from sqlalchemy import String, Text, Integer, Boolean, DateTime, ForeignKey, Index, UniqueConstraint
 from src.models.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -91,10 +91,14 @@ class ScheduledJob(Base, UUIDMixin):
     status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)  # 'queued', 'running', 'completed', 'failed'
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    publisher_build_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("publisher_builds.id", ondelete="CASCADE", name="fk_scheduled_jobs_publisher_build"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
 
     __table_args__ = (
         Index("idx_scheduled_jobs_poll", "status", "scheduled_for"),
+        UniqueConstraint("publisher_build_id", name="uq_scheduled_jobs_publisher_build"),
     )

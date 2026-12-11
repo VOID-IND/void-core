@@ -1,5 +1,11 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Local GitHub build queue · 2026-12-12
+
+- Run `VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh`. The local API starts the build worker and applies `0021_local_build_queue` to disposable PostgreSQL. A build for the fixture commit of 40 ones enters marketplace review. A commit of 40 nines produces a visible error and exercises **Retry build**. [Local walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)
+- The API suite passed 105 tests, including lease recovery, retry after failures, stale retry rejection, requester authorization and preservation of the exact review artifact. Local Alembic upgrade, downgrade on empty history and drift checks passed. Chrome exercised concurrent duplicate requests, the retry action and independent review. The Builds panel was inspected at desktop, tablet and mobile widths.
+- The queue remains in-process for local development. PostgreSQL retains jobs and leases across restarts. Hosted workers and arbitrary repository scripts remain future work. [Queue ADR](../decisions/0018-local-github-build-queue.md)
+
 ## Local GitHub builds · 2026-12-12
 
 - Run `VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh` for disposable loopback services, publisher and reviewer accounts, and a synthetic GitHub repository. Use **Build and submit** on the linked repository's full commit SHA. Review in **Apps → Marketplace reviews**. [Manual and Chrome walkthrough](../../examples/orbit-canvas/README.md#optional-github-build-demo)

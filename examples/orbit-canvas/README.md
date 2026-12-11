@@ -104,11 +104,13 @@ VOID_GITHUB_BUILD_DEMO=1 bash examples/orbit-canvas/dev.sh
 ```
 
 1. Open [local VOID](http://127.0.0.1:3316/login) and sign in as `marketplace-publisher@example.com` with `void-local-canvas`. In **Canvas Lab A → Developer portal**, create publisher **ORBIT** with slug and namespace `orbit`.
-2. Link `orbit.canvas` to `void-ind/marketplace-demo-source`. In **Submit a release**, select the link, enter `1111111111111111111111111111111111111111`, and click **Build and submit**. The demo provides the GitHub source fixture and VOID builds its package directly.
+2. Link `orbit.canvas` to `void-ind/marketplace-demo-source`. In **Submit a release**, select the link, enter `1111111111111111111111111111111111111111`, and click **Build and submit**. Watch **Builds** for the worker to submit the fixture package for review.
 3. In a separate browser session, sign in as `canvas-owner@example.com` with the same password. Open **Canvas Lab A → Apps → Marketplace reviews → Review**. Inspect the commit, tree and artifact SHA-256, then approve the release. To install it, choose it from **Catalog** and grant its workspace permissions.
 4. Click **Refresh status** in the publisher's **Release history** to see the approval.
 
-Run the browser test against a fresh build demo.
+To see a failure, queue a commit of 40 nines. The fixture only serves the commit of 40 ones. **Retry build** runs the failed commit again and increments its attempt count.
+
+Run the browser test against a fresh build demo. It checks concurrent duplicate submissions, a failed build and a retry, and marketplace approval for a successful build.
 
 ```sh
 orbit_test_tools=$(mktemp -d)

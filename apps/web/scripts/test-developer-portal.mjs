@@ -56,11 +56,40 @@ try {
       publisher.waitForResponse(response => response.url().endsWith("/builds") && response.request().method() === "POST"),
       button(publisher, "Build and submit").click(),
     ]);
-    assert.equal(response.status(), 201, await response.text());
-    ({ data: provenance } = await response.json());
-    assert.equal(provenance.commit_sha, commit);
+    assert.equal(response.status(), 202, await response.text());
+    const { data: queued } = await response.json();
+    assert.equal(queued.commit_sha, commit);
+    assert.equal(queued.status, "queued");
+    const builds = publisher.getByRole("region", { name: "Builds", exact: true });
+    await builds.getByText("Submitted for review · Attempt 1", { exact: true }).waitFor();
+    const buildsUrl = new URL(response.url().replace(/\/repositories\/[^/]+\/builds$/, ""), web);
+    const { workspace_id } = response.request().postDataJSON();
+    const authorization = (await response.request().allHeaders()).authorization;
+    assert.ok(authorization);
+    const headers = { authorization };
+    const submissionsUrl = `${buildsUrl.href}/workspaces/${workspace_id}/submissions`;
+    const submissions = await publisherSession.request.get(submissionsUrl, { headers });
+    assert.equal(submissions.status(), 200);
+    const { data: submitted } = await submissions.json();
+    assert.equal(submitted.length, 1);
+    [provenance] = submitted;
     assert.deepEqual(provenance.build, { tree_sha: "2".repeat(40), runner: "void-vdk-pack-v1" });
     assert.match(provenance.artifact_digest, /^[a-f0-9]{64}$/);
+
+    const missingCommit = "9".repeat(40);
+    const request = () => publisherSession.request.post(response.url(), {
+      headers, data: { workspace_id, commit_sha: missingCommit },
+    });
+    const duplicates = await Promise.all([request(), request()]);
+    for (const duplicate of duplicates) assert.equal(duplicate.status(), 202, await duplicate.text());
+    const [original, replay] = await Promise.all(duplicates.map(item => item.json()));
+    assert.equal(original.data.id, replay.data.id);
+    await button(builds, "Refresh builds").click();
+    await builds.getByText("Build failed · Attempt 1", { exact: true }).waitFor();
+    await builds.getByText("GitHub could not provide the configured repository or commit.", { exact: true }).waitFor();
+    await button(builds, "Retry build").click();
+    await builds.getByText("Build failed · Attempt 2", { exact: true }).waitFor();
+    assert.equal(await builds.getByRole("listitem").count(), 2);
   } else {
     await publisher.getByLabel("Release package").setInputFiles(packagePath);
     await button(publisher, "Submit for review").click();
@@ -69,12 +98,16 @@ try {
   await history.getByText("Pending review", { exact: true }).waitFor();
   if (provenance) await history.getByText(provenance.artifact_digest, { exact: true }).waitFor();
   await shot(publisher, "portal-desktop");
-  await publisher.setViewportSize({ width: 375, height: 812 });
-  await button(publisher, "Toggle sidebar").click();
-  await publisher.waitForFunction(() => document.querySelector("aside")?.getBoundingClientRect().right <= 0);
-  assert.ok(await publisher.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  if (build) await button(publisher, "Build and submit").scrollIntoViewIfNeeded();
-  await shot(publisher, "portal-mobile");
+  for (const width of [375, 768]) {
+    await publisher.setViewportSize({ width, height: 812 });
+    if (await publisher.locator("aside").evaluate(element => element.getBoundingClientRect().right > 0)) {
+      await button(publisher, "Toggle sidebar").click();
+      await publisher.waitForFunction(() => document.querySelector("aside")?.getBoundingClientRect().right <= 0);
+    }
+    assert.ok(await publisher.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (build) await publisher.getByRole("region", { name: "Builds", exact: true }).scrollIntoViewIfNeeded();
+    await shot(publisher, width === 375 ? "portal-mobile" : "portal-tablet");
+  }
   await publisher.setViewportSize({ width: 1440, height: 900 });
 
   await signIn(reviewer, "canvas-owner@example.com", "owner");
@@ -101,7 +134,7 @@ try {
   await history.getByText("Pinned source and artifact reviewed.", { exact: true }).waitFor();
   await publisher.reload();
   await history.getByText("Approved", { exact: true }).waitFor();
-  console.log(`Developer portal Chrome checks passed: onboarding, GitHub link, ${build ? "pinned build provenance" : "package upload"}, independent review, and persisted status.`);
+  console.log(`Developer portal Chrome checks passed: onboarding, GitHub link, ${build ? "queued builds, concurrent duplicate requests, failure, retry, and provenance" : "package upload"}, independent review, and persisted status.`);
 } finally {
   await browser.close();
 }

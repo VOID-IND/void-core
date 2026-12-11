@@ -7,15 +7,20 @@ from zipfile import ZipFile
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from fixtures.github_source_fixture import COMMIT, REPOSITORY, REPOSITORY_ID, TREE, fixture_files, github_transport
+from src.api.v1.app_registry import PLATFORM_API_VERSION
 from src.api.v1.marketplace import github_source
 from src.core.config import settings
 from src.main import app
 from src.models.app_registry import RegistryAppArtifact
+from src.models.scheduling import ScheduledJob
+from src.models.user import User
+from src.services.build_queue import claim_build, run_claim
 from src.services.github_build import BUILDER
 from src.services.github_marketplace import GitHubSourceVerifier
+from src.services.scheduling_service import SchedulingService
 from test_app_registry import RegistryFixture, data, registry, session_headers
 
 pytestmark = pytest.mark.asyncio
@@ -58,6 +63,29 @@ class PortalFixture:
             headers=session_headers(actor or self.registry.publisher),
             json={"workspace_id": str((workspace or self.registry.workspace).id), "commit_sha": commit},
         )
+
+    @property
+    def builds(self):
+        return self.history.removesuffix("/submissions") + "/builds"
+
+    async def list_builds(self, actor=None):
+        return await self.registry.client.get(
+            self.builds, headers=session_headers(actor or self.registry.publisher),
+        )
+
+    async def retry(self, build, actor=None, path=None, *, expected_attempt=1):
+        return await self.registry.client.post(
+            f"{path or self.builds}/{build['id']}/retry",
+            headers=session_headers(actor or self.registry.publisher),
+            json={"expected_attempt": expected_attempt},
+        )
+
+
+async def process_build(sessions, source):
+    async with sessions.begin() as session:
+        claim = await claim_build(session)
+    assert claim is not None
+    await run_claim(sessions, source, PLATFORM_API_VERSION, claim)
 
 
 @pytest_asyncio.fixture
@@ -193,10 +221,20 @@ async def test_local_build_pins_bytes_and_requires_independent_review(portal, mo
             fetched_blobs.append(request.url.path)
 
     upstream = {**sources, "package.json": b'{"scripts":{"build":"node build.js"}}', "build.js": b"process.exit(1);"}
-    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
-        github_transport(upstream, on_request=track_blobs)
-    )
-    submission = data(await portal.build(link), 201)
+    owner = session_headers(reg.publisher)
+    queued = data(await portal.build(link), 202)
+    assert queued["status"] == "queued" and queued["attempts"] == 0 and queued["submission_id"] is None
+    assert data(await portal.build(link), 202) == queued
+    assert data(await portal.list_builds()) == [queued]
+    assert (await portal.list_builds(actor=reg.administrator)).status_code == 404
+    assert (await portal.retry(queued)).status_code == 409
+    assert data(await reg.client.get(portal.history, headers=owner)) == []
+    async with db_sessions() as session:
+        assert await SchedulingService.process_due_jobs(session) == 0
+    assert fetched_blobs == []
+
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(upstream, on_request=track_blobs)))
+    (submission,) = data(await reg.client.get(portal.history, headers=owner))
     assert len(fetched_blobs) == len(sources)
     digest = submission["artifact_digest"]
     assert submission["status"] == "pending"
@@ -209,7 +247,13 @@ async def test_local_build_pins_bytes_and_requires_independent_review(portal, mo
         assert {name: artifact.read(name) for name in artifact.namelist()} == {
             "manifest.json" if path == "void.manifest.json" else path: raw for path, raw in sources.items()
         }
-    assert data(await portal.build(link), 201) == submission
+    (completed,) = data(await portal.list_builds())
+    assert completed == data(await portal.build(link), 202)
+    assert completed["status"] == "completed" and completed["attempts"] == 1
+    assert completed["submission_id"] == submission["id"]
+    assert (await portal.retry(completed)).status_code == 409
+    async with db_sessions.begin() as session:
+        assert await claim_build(session) is None
     reviewer = session_headers(reg.administrator)
     assert data(await reg.client.get(reg.workspace_path(reg.workspace, "offers"), headers=reviewer)) == []
     review = f"/api/v1/marketplace/workspaces/{reg.workspace.id}/submissions/{submission['id']}/review"
@@ -223,15 +267,23 @@ async def test_local_build_pins_bytes_and_requires_independent_review(portal, mo
     assert data(await reg.client.get(reg.workspace_path(reg.workspace, "installations"), headers=reviewer)) == []
 
 
-async def test_invalid_pinned_source_leaves_no_version_or_review(portal, monkeypatch):
+async def test_failed_build_retries_without_creating_duplicate_submission(portal, monkeypatch, db_sessions):
     monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
     reg = portal.registry
     link = data(await portal.link(), 201)
     sources = fixture_files()
-    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
-        github_transport(sources, modes={"ui/canvas.json": "120000"})
-    )
-    assert (await portal.build(link)).status_code == 422
+    queued = data(await portal.build(link), 202)
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(sources, modes={"ui/canvas.json": "120000"})))
+    (failed,) = data(await portal.list_builds())
+    assert failed["status"] == "failed" and failed["attempts"] == 1 and "regular file" in failed["error"]
+    assert failed == data(await portal.build(link), 202)
+    assert (await portal.retry(queued, actor=reg.administrator)).status_code == 404
+    wrong_workspace = portal.builds.replace(str(reg.workspace.id), str(reg.second_workspace.id))
+    assert (await portal.retry(queued, path=wrong_workspace)).status_code == 403
+    requeued = data(await portal.retry(queued), 202)
+    assert requeued["id"] == queued["id"] and requeued["attempts"] == 1
+    assert requeued["status"] == "queued" and requeued["error"] is None
+    assert (await portal.retry(queued)).status_code == 409
 
     def changed_blob(request):
         if "/git/blobs/" in request.url.path:
@@ -241,13 +293,72 @@ async def test_invalid_pinned_source_leaves_no_version_or_review(portal, monkeyp
                 "content": b64encode(b" " * len(sources["void.manifest.json"])).decode(),
             })
 
-    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(
-        github_transport(sources, on_request=changed_blob)
-    )
-    assert (await portal.build(link)).status_code == 502
-    sources["ui/canvas.json"] = b"not valid JSON"
-    app.dependency_overrides[github_source] = lambda: GitHubSourceVerifier(github_transport(sources))
-    assert (await portal.build(link)).status_code == 422
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(sources, on_request=changed_blob)))
+    (failed,) = data(await portal.list_builds())
+    assert failed["status"] == "failed" and failed["attempts"] == 2 and "pinned blob" in failed["error"]
+    assert (await portal.retry(queued, expected_attempt=1)).status_code == 409
+    assert data(await portal.retry(queued, expected_attempt=2), 202)["status"] == "queued"
+    invalid = {**sources, "ui/canvas.json": b"not valid JSON"}
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(invalid)))
+    (failed,) = data(await portal.list_builds())
+    assert failed["status"] == "failed" and failed["attempts"] == 3 and "valid package" in failed["error"]
+    assert data(await portal.retry(queued, expected_attempt=3), 202)["status"] == "queued"
+    invalid_descriptor = {**sources, "ui/canvas.json": b'{"hostVersion":1,"type":"unknown"}'}
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(invalid_descriptor)))
+    (failed,) = data(await portal.list_builds())
+    assert failed["status"] == "failed" and failed["attempts"] == 4
     owner = session_headers(reg.publisher)
     assert data(await reg.client.get(f"/api/v1/app-registry/publishers/{portal.publisher_id}/versions", headers=owner)) == []
     assert data(await reg.client.get(portal.history, headers=owner)) == []
+    assert data(await portal.retry(queued, expected_attempt=4), 202)["status"] == "queued"
+    await process_build(db_sessions, GitHubSourceVerifier(github_transport(sources)))
+    (finished,) = data(await portal.list_builds())
+    (submission,) = data(await reg.client.get(portal.history, headers=owner))
+    assert finished["id"] == queued["id"] and finished["submission_id"] == submission["id"]
+    assert finished["status"] == "completed" and finished["attempts"] == 5 and finished["error"] is None
+
+
+async def test_worker_reclaims_expired_lease_without_publishing_stale_result(portal, monkeypatch, db_sessions):
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    link = data(await portal.link(), 201)
+    queued = data(await portal.build(link), 202)
+    async with db_sessions.begin() as session:
+        first = await claim_build(session)
+    assert first is not None
+    (running,) = data(await portal.list_builds())
+    assert running["status"] == "running" and running["attempts"] == 1
+    assert (await portal.retry(queued)).status_code == 409
+    async with db_sessions.begin() as session:
+        assert await claim_build(session) is None
+        await session.execute(update(ScheduledJob).where(ScheduledJob.id == first.job_id).values(locked_until=func.now()))
+    async with db_sessions.begin() as session:
+        recovered = await claim_build(session)
+    assert recovered is not None and recovered.job_id == first.job_id and recovered.attempt == 2
+    source = GitHubSourceVerifier(github_transport(fixture_files()))
+    owner = session_headers(portal.registry.publisher)
+    await run_claim(db_sessions, source, PLATFORM_API_VERSION, first)
+    assert data(await portal.registry.client.get(portal.history, headers=owner)) == []
+    await run_claim(db_sessions, source, PLATFORM_API_VERSION, recovered)
+    (finished,) = data(await portal.list_builds())
+    (submission,) = data(await portal.registry.client.get(portal.history, headers=owner))
+    assert finished["status"] == "completed" and finished["attempts"] == 2
+    assert finished["submission_id"] == submission["id"]
+
+
+async def test_worker_rechecks_requester_before_fetching_source(portal, monkeypatch, db_sessions):
+    monkeypatch.setattr(settings, "GITHUB_BUILDS_ENABLED", True)
+    link = data(await portal.link(), 201)
+    queued = data(await portal.build(link), 202)
+    publisher_id = portal.registry.publisher.id
+    async with db_sessions.begin() as session:
+        await session.execute(update(User).where(User.id == publisher_id).values(is_active=False))
+
+    def unexpected_request(_request):
+        pytest.fail("An inactive publisher's build contacted GitHub")
+
+    await process_build(db_sessions, GitHubSourceVerifier(httpx.MockTransport(unexpected_request)))
+    async with db_sessions.begin() as session:
+        await session.execute(update(User).where(User.id == publisher_id).values(is_active=True))
+    (failed,) = data(await portal.list_builds())
+    assert failed["id"] == queued["id"] and failed["status"] == "failed"
+    assert "no longer has access" in failed["error"]

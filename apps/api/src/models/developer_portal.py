@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.app_registry import RegistryRecord
@@ -23,3 +23,18 @@ class PublisherRepository(Base, RegistryRecord):
     app_key: Mapped[str] = mapped_column(String(81), nullable=False)
     repository: Mapped[str] = mapped_column(String(140), nullable=False)
     repository_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class PublisherBuild(Base, RegistryRecord):
+    __tablename__ = "publisher_builds"
+    __table_args__ = (
+        UniqueConstraint("link_id", "workspace_id", "commit_sha", name="uq_publisher_build_source"),
+        CheckConstraint("commit_sha ~ '^[a-f0-9]{40}$'", name="ck_publisher_build_commit"),
+        Index("ix_publisher_builds_workspace_id_id", "workspace_id", "id"),
+    )
+
+    link_id: Mapped[UUID] = mapped_column(ForeignKey("publisher_repositories.id", ondelete="CASCADE"), nullable=False)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("marketplace_submissions.id", ondelete="SET NULL"))

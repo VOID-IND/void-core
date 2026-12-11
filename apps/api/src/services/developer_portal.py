@@ -61,7 +61,9 @@ class DeveloperPortal:
             query = query.where(PublisherRepository.id < before)
         return list(await self.db.scalars(query.order_by(PublisherRepository.id.desc()).limit(limit)))
 
-    async def _link_for_release(self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID) -> PublisherRepository:
+    async def authorize_release_link(
+        self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID,
+    ) -> PublisherRepository:
         await self.registry._owned_publisher(actor, publisher_id)
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
         link = await self.db.scalar(select(PublisherRepository).where(
@@ -76,17 +78,15 @@ class DeveloperPortal:
         self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID,
         commit_sha: str, package: bytes, platform_api_version: str,
     ):
-        link = await self._link_for_release(actor, publisher_id, link_id, workspace_id)
-        return await self._submit_package(actor, link, workspace_id, commit_sha, package, platform_api_version)
+        link = await self.authorize_release_link(actor, publisher_id, link_id, workspace_id)
+        return await self.submit_package(actor, link, workspace_id, commit_sha, package, platform_api_version)
 
-    async def build_release(
-        self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID,
-        commit_sha: str, platform_api_version: str,
-    ):
-        link = await self._link_for_release(actor, publisher_id, link_id, workspace_id)
+    async def build_artifact(
+        self, link: PublisherRepository, commit_sha: str, platform_api_version: str,
+    ) -> tuple[bytes, BuildProvenance]:
         try:
             source = await self.source.build_source(link.repository, link.repository_id, commit_sha, link.app_key, platform_api_version)
-            package, provenance = await build_package(source)
+            return await build_package(source)
         except (GitHubUnavailable, BuildUnavailable) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except OSError as exc:
@@ -95,11 +95,8 @@ class DeveloperPortal:
             raise HTTPException(status_code=422, detail="GitHub commit contains an invalid manifest.") from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return await self._submit_package(
-            actor, link, workspace_id, commit_sha, package, platform_api_version, build=provenance,
-        )
 
-    async def _submit_package(
+    async def submit_package(
         self, actor: User, link: PublisherRepository, workspace_id: UUID, commit_sha: str,
         package: bytes, platform_api_version: str, *, build: BuildProvenance | None = None,
     ):

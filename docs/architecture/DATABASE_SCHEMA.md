@@ -24,6 +24,8 @@ Revision `0019_developer_portal` adds `publisher_repositories`. Each link pins a
 
 Revision `0020_github_build_provenance` adds `build_tree_sha` and `build_runner` to `marketplace_submissions`. Both fields are populated for a local build, alongside the existing repository ID, commit SHA and artifact digest. Existing uploads retain null build fields. Downgrade requires an empty build history.
 
+Revision `0021_local_build_queue` adds `publisher_builds`, with a unique repository link, workspace and commit key. Its optional submission foreign key points to the result of successful builds. A unique, cascading `scheduled_jobs.publisher_build_id` joins each build to one queue entry that stores the status, attempts, lease and last error. Existing reminder jobs keep this field null. Downgrade requires an empty queue history.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

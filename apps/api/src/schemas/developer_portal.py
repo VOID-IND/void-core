@@ -1,7 +1,8 @@
 from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from src.schemas.app_registry import RegistryRequest, RegistryResponse
 from src.schemas.extension_manifest import AppId
@@ -30,3 +31,19 @@ class RepositoryLinkResponse(RegistryResponse):
 class BuildReleaseRequest(RegistryRequest):
     workspace_id: UUID
     commit_sha: CommitSha
+
+
+class RetryBuildRequest(RegistryRequest):
+    expected_attempt: Annotated[int, Field(strict=True, ge=1)]
+
+
+class BuildResponse(RegistryResponse):
+    id: UUID
+    link_id: UUID
+    repository: str
+    commit_sha: CommitSha
+    status: Literal["queued", "running", "completed", "failed"]
+    attempts: int
+    error: str | None
+    submission_id: UUID | None
+    created_at: datetime

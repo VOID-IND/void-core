@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Local GitHub build queue · 2026-12-12
+
+- Revision `0021_local_build_queue` moves linked GitHub release builds into a local background worker backed by `scheduled_jobs`. The publisher sees status, errors and attempts in **Developer portal → Builds**. Successful builds still enter independent marketplace review. Duplicate requests reuse the same build, and failed builds can be retried from their latest attempt. [Queue ADR](../decisions/0018-local-github-build-queue.md)
+
 ## Local GitHub build pipeline · 2026-12-12
 
 - The local developer portal builds from an exact commit in a linked GitHub repository. Revision `0020_github_build_provenance` records the commit tree and VDK runner alongside the artifact SHA-256 on the review record. Marketplace reviewers approve the exact digest, and installation still requires workspace consent. [Build ADR](../decisions/0017-local-github-vdk-builds.md)
