@@ -296,6 +296,18 @@ export function getHandlePositions(el: WhiteboardElement, zoom: number): Array<{
   const y2 = b.y + b.h + pad;
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
+  if (el.kind === "text") {
+    // Excalidraw textboxes have 6 resize handles (4 corners + left/right sides) + rotate
+    return [
+      { kind: "nw", x: x1, y: y1 },
+      { kind: "ne", x: x2, y: y1 },
+      { kind: "e", x: x2, y: my },
+      { kind: "se", x: x2, y: y2 },
+      { kind: "sw", x: x1, y: y2 },
+      { kind: "w", x: x1, y: my },
+      { kind: "rotate", x: mx, y: y1 - 22 / zoom },
+    ];
+  }
   return [
     { kind: "nw", x: x1, y: y1 },
     { kind: "n", x: mx, y: y1 },
@@ -309,12 +321,33 @@ export function getHandlePositions(el: WhiteboardElement, zoom: number): Array<{
   ];
 }
 
+export function cursorForHandle(handle: HandleKind): string {
+  switch (handle) {
+    case "nw":
+    case "se":
+      return "nwse-resize";
+    case "ne":
+    case "sw":
+      return "nesw-resize";
+    case "n":
+    case "s":
+      return "ns-resize";
+    case "e":
+    case "w":
+      return "ew-resize";
+    case "rotate":
+    case "start":
+    case "end":
+      return "grab";
+  }
+}
+
 export function hitTestHandle(el: WhiteboardElement, wx: number, wy: number, zoom: number): HandleKind | null {
   const b = normalizeBounds(el);
   const cx = b.x + b.w / 2;
   const cy = b.y + b.h / 2;
   const pt = el.angle ? rotatePoint(wx, wy, cx, cy, -el.angle) : { x: wx, y: wy };
-  const r = 9 / zoom;
+  const r = 12 / zoom;
   for (const h of getHandlePositions(el, zoom)) {
     if (Math.hypot(pt.x - h.x, pt.y - h.y) <= r) return h.kind;
   }
@@ -398,18 +431,21 @@ export function applyResize(
     const origFontSize = orig.fontSize ?? 20;
     // Side handles (e / w) adjust wrap width without scaling font size
     if (handle === "e" || handle === "w") {
-      const newW = Math.max(40, nx2 - nx1);
+      const newW = Math.max(40, handle === "e" ? b.w + dx : b.w - dx);
+      const newX = handle === "w" ? b.x + b.w - newW : b.x;
       const wrapped = measureTextBounds(orig.text || " ", origFontSize, orig.fontFamily, newW);
       return {
         ...orig,
-        x: nx1,
-        y: b.y,
-        x2: nx1 + newW,
-        y2: b.y + wrapped.h,
+        x: Math.round(newX),
+        y: Math.round(b.y),
+        x2: Math.round(newX + newW),
+        y2: Math.round(b.y + wrapped.h),
       };
     }
-    // Corner or vertical handles scale fontSize & box proportionally
-    const rawScale = b.h > 0 ? (ny2 - ny1) / b.h : 1;
+    // Corner handles scale fontSize & box proportionally using dominant drag axis
+    const scaleX = b.w > 0 ? (nx2 - nx1) / b.w : 1;
+    const scaleY = b.h > 0 ? (ny2 - ny1) / b.h : 1;
+    const rawScale = Math.abs(scaleX - 1) > Math.abs(scaleY - 1) ? scaleX : scaleY;
     const scale = Math.max(0.25, Math.min(6, rawScale));
     const nextFontSize = Math.max(10, Math.min(96, Math.round(origFontSize * scale)));
     const newW = Math.max(24, Math.round(b.w * scale));
@@ -418,10 +454,10 @@ export function applyResize(
     const anchoredY = handle.includes("n") ? b.y + b.h - newH : b.y;
     return {
       ...orig,
-      x: anchoredX,
-      y: anchoredY,
-      x2: anchoredX + newW,
-      y2: anchoredY + newH,
+      x: Math.round(anchoredX),
+      y: Math.round(anchoredY),
+      x2: Math.round(anchoredX + newW),
+      y2: Math.round(anchoredY + newH),
       fontSize: nextFontSize,
     };
   }

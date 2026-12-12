@@ -47,6 +47,7 @@ import { Button } from "@/components/ui/button";
 import { host } from "./extension-client";
 import {
   applyResize,
+  cursorForHandle,
   DEFAULT_STYLE,
   elementInMarquee,
   FILL_PALETTE,
@@ -335,6 +336,7 @@ export function WhiteboardModule({
   const [spacePressed, setSpacePressed] = useState(false);
   const [zoomInput, setZoomInput] = useState<string | null>(null);
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
+  const [hoverCursor, setHoverCursor] = useState<string | null>(null);
 
   // Selection, History, Clipboard, Inline Text
   const [selected, setSelected] = useState<number[]>([]);
@@ -1025,6 +1027,7 @@ export function WhiteboardModule({
           }
           if (handle) {
             e.currentTarget.setPointerCapture(e.pointerId);
+            setHoverCursor(cursorForHandle(handle));
             interactionRef.current = { mode: "resize", startWorld: world, handle, origEl: el, index: idx };
             return;
           }
@@ -1047,6 +1050,7 @@ export function WhiteboardModule({
         setInspectorDismissed(false);
         if (!elements[hitIdx].locked) {
           e.currentTarget.setPointerCapture(e.pointerId);
+          setHoverCursor("move");
           interactionRef.current = {
             mode: "move",
             startWorld: world,
@@ -1093,7 +1097,28 @@ export function WhiteboardModule({
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const act = interactionRef.current;
-    if (!act || !draft) return;
+    if (!draft) return;
+
+    if (!act) {
+      if (tool === "select" && !spacePressed && canWrite) {
+        const exact = clientToWorld(e.clientX, e.clientY, false);
+        if (selected.length === 1) {
+          const selEl = elements[selected[0]];
+          if (selEl && !selEl.locked) {
+            const h = hitTestHandle(selEl, exact.x, exact.y, view.zoom);
+            if (h) {
+              setHoverCursor(cursorForHandle(h));
+              return;
+            }
+          }
+        }
+        const overEl = elements.some((el) => hitTestElement(el, exact.x, exact.y, 10 / view.zoom));
+        setHoverCursor(overEl ? "move" : null);
+      } else if (hoverCursor !== null) {
+        setHoverCursor(null);
+      }
+      return;
+    }
 
     if (act.mode === "pan") {
       setView((v) => ({
@@ -2020,14 +2045,14 @@ export function WhiteboardModule({
           onPointerUp={handlePointerUp}
           onDoubleClick={handleDoubleClick}
           onLostPointerCapture={handlePointerUp}
+          style={{
+            cursor:
+              spacePressed || tool === "hand"
+                ? undefined
+                : hoverCursor || (tool === "select" ? "default" : tool === "text" ? "text" : "crosshair"),
+          }}
           className={`block h-full w-full select-none touch-none bg-canvas text-text-primary ${
-            spacePressed || tool === "hand"
-              ? "cursor-grab active:cursor-grabbing"
-              : tool === "select"
-              ? "cursor-default"
-              : tool === "text"
-              ? "cursor-text"
-              : "cursor-crosshair"
+            spacePressed || tool === "hand" ? "cursor-grab active:cursor-grabbing" : ""
           }`}
         >
           {showGrid && (
@@ -2089,17 +2114,44 @@ export function WhiteboardModule({
                     />
                     {selected.length === 1 &&
                       !el.locked &&
-                      getHandlePositions(el, view.zoom).map((h) => (
-                        <circle
-                          key={h.kind}
-                          cx={h.x}
-                          cy={h.y}
-                          r={4.5 / view.zoom}
-                          fill="#080809"
-                          stroke="#6366f1"
-                          strokeWidth={1.5 / view.zoom}
-                        />
-                      ))}
+                      getHandlePositions(el, view.zoom).map((h) => {
+                        if (h.kind === "rotate") {
+                          return (
+                            <g key={h.kind}>
+                              <line
+                                x1={h.x}
+                                y1={h.y + 16 / view.zoom}
+                                x2={h.x}
+                                y2={h.y}
+                                stroke="#6366f1"
+                                strokeWidth={1.25 / view.zoom}
+                              />
+                              <circle
+                                cx={h.x}
+                                cy={h.y}
+                                r={4.5 / view.zoom}
+                                fill="#080809"
+                                stroke="#6366f1"
+                                strokeWidth={1.5 / view.zoom}
+                              />
+                            </g>
+                          );
+                        }
+                        const hs = 8 / view.zoom;
+                        return (
+                          <rect
+                            key={h.kind}
+                            x={h.x - hs / 2}
+                            y={h.y - hs / 2}
+                            width={hs}
+                            height={hs}
+                            rx={1.5 / view.zoom}
+                            fill="#080809"
+                            stroke="#6366f1"
+                            strokeWidth={1.5 / view.zoom}
+                          />
+                        );
+                      })}
                   </g>
                 );
               })}
