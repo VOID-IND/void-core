@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Workspace tool invocation · 2026-12-12
+
+- Migration `0023_tool_invocations` adds audit and quota accounting for pinned, consented application tool calls. The initial `storage.count` operation stays in the current workspace and installation. REST and MCP share the same authorization, limits and provenance. [Invocation ADR](../decisions/0022-workspace-tool-invocation.md)
+
 ## Workspace tool discovery · 2026-12-12
 
 - Manifest v1 supports tool metadata and the `tools:discover` installation scope. The REST catalog and Core MCP discovery command require workspace authorization and match the active installation, consent revision and unrevoked artifact. Existing manifests retain their original digest and no migration is required. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)

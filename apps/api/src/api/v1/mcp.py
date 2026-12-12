@@ -30,10 +30,10 @@ from src.models.task import Task, TaskAssignee
 from src.models.user import User
 from src.models.workspace import WorkspaceMembership
 from src.schemas.competition import CompetitionCreate
-from src.schemas.extension_tools import DEFAULT_TOOL_PAGE_SIZE, ToolDiscoveryRequest
+from src.schemas.extension_tools import DEFAULT_TOOL_PAGE_SIZE, ToolDiscoveryRequest, ToolInvocationRequest
 from src.services.authorization_service import AuthorizationService
 from src.services.competition_service import CompetitionService
-from src.services.extension_tools import discover_installed_tools
+from src.services.extension_tools import InvocationRejected, discover_installed_tools, invoke_installed_tool
 from src.services.markdown_service import markdown_to_html
 from src.services.oauth_service import (
     MCP_SCOPES,
@@ -45,6 +45,7 @@ from src.services.workspace_service import WorkspaceService
 from src.services.ai_usage_service import AiUsageService
 
 router = APIRouter(tags=["MCP"])
+EXTENSION_TOOLS = {"discover_extension_tools", "invoke_extension_tool"}
 
 
 def _slugify(name: str) -> str:
@@ -87,6 +88,12 @@ MCP_TOOLS: List[Dict[str, Any]] = [
             "required": ["workspace_id"],
             "additionalProperties": False,
         },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "invoke_extension_tool",
+        "description": "Run a consented read-only VOID application tool using the current discovery target.",
+        "inputSchema": ToolInvocationRequest.model_json_schema(),
         "annotations": {"readOnlyHint": True},
     },
     {
@@ -421,6 +428,18 @@ async def _execute_tool(
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail="Invalid extension tool discovery parameters.") from exc
         return (await discover_installed_tools(db, user, request)).model_dump(mode="json")
+
+    if name == "invoke_extension_tool":
+        require_private_app_registry()
+        try:
+            invocation = ToolInvocationRequest.model_validate(args)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Invalid extension tool invocation parameters.") from exc
+        result = await invoke_installed_tool(db, user, invocation)
+        if isinstance(result, InvocationRejected):
+            headers = {"Retry-After": str(result.retry_after)} if result.retry_after is not None else None
+            raise HTTPException(status_code=result.status_code, detail=result.message, headers=headers)
+        return result.model_dump(mode="json")
 
     if name == "list_workspaces":
         workspaces = await ws_service.get_user_workspaces(user)
@@ -1004,7 +1023,7 @@ async def mcp_endpoint(
         visible_tools = [
             t for t in MCP_TOOLS
             if TOOL_REQUIRED_SCOPE.get(t["name"], "workspaces:read") in auth_ctx.scopes
-            and (t["name"] != "discover_extension_tools" or settings.PRIVATE_APP_REGISTRY_ENABLED)
+            and (t["name"] not in EXTENSION_TOOLS or settings.PRIVATE_APP_REGISTRY_ENABLED)
         ]
         return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": visible_tools}})
 
@@ -1113,7 +1132,8 @@ async def mcp_endpoint(
                         "content": [{"type": "text", "text": f"Error ({exc.status_code}): {exc.detail}"}],
                         "isError": True,
                     },
-                }
+                },
+                headers=exc.headers,
             )
         except Exception as exc:
             await record_mcp_audit(

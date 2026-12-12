@@ -25,3 +25,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0019](0019-local-build-logs-and-cancellation.md) | Local Build Logs and Cancellation | `Accepted` | 2026-12-12 | Bounded per-attempt logs and atomic cancellation against publication. |
 | [ADR-0020](0020-hosted-extension-platform.md) | Hosted Extension Platform | `Accepted` | 2026-12-12 | Explicit HTTPS deployment gates and a companion Vercel daemon for the PostgreSQL build queue. |
 | [ADR-0021](0021-workspace-tool-discovery.md) | Workspace Tool Discovery | `Accepted` | 2026-12-12 | Read-only metadata from active, consented installations and pinned artifacts. |
+| [ADR-0022](0022-workspace-tool-invocation.md) | Workspace Tool Invocation | `Accepted` | 2026-12-12 | Pinned read-only storage count, transactional limits and workspace audit. |

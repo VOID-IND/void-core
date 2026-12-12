@@ -4,7 +4,10 @@ import json
 import re
 from typing import Annotated, Literal, NoReturn, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AfterValidator, BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, StringConstraints, field_validator,
+    model_serializer, model_validator,
+)
 
 MAX_MANIFEST_BYTES = 64 * 1024
 IDENTIFIER = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
@@ -33,8 +36,8 @@ def _database_text(value: str) -> str:
 Title = Annotated[
     str, StringConstraints(min_length=1, max_length=80, pattern=r"\S"), AfterValidator(_database_text)
 ]
-Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover"]
-MAX_SCOPES = 5
+Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke"]
+MAX_SCOPES = 6
 Description = Annotated[
     str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
 ]
@@ -71,10 +74,23 @@ class Contribution(ManifestModel):
     entry: UiPath
 
 
+class ToolOperation(ManifestModel):
+    type: Literal["storage.count"]
+    collection: Slug
+
+
 class ToolContribution(ManifestModel):
     id: Slug
     title: Title
     description: Description
+    operation: ToolOperation | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_tool(self, handler: SerializerFunctionWrapHandler):
+        document = handler(self)
+        if self.operation is None:
+            document.pop("operation", None)
+        return document
 
 
 class Permissions(ManifestModel):
@@ -124,7 +140,7 @@ class ExtensionManifest(ManifestModel):
 
     def canonical_document(self) -> dict:
         """Preserve the original v1 digest for releases that declare no tools."""
-        return self.model_dump(mode="json", exclude=None if self.tools else {"tools"})
+        return self.model_dump(mode="json", exclude_none=True, exclude=None if self.tools else {"tools"})
 
     @field_validator("manifestVersion", mode="before")
     @classmethod
@@ -153,6 +169,13 @@ class ExtensionManifest(ManifestModel):
         scopes = self.permissions.scopes
         if bool(self.tools) != ("tools:discover" in scopes):
             raise ValueError("tool declarations and tools:discover must be used together")
+        operations = [tool.operation for tool in self.tools if tool.operation is not None]
+        if bool(operations) != ("tools:invoke" in scopes):
+            raise ValueError("tool operations and tools:invoke must be used together")
+        if operations:
+            names = {collection.name for collection in self.storage.collections}
+            if "storage:read" not in scopes or any(operation.collection not in names for operation in operations):
+                raise ValueError("storage.count requires storage:read and a declared collection")
         if any(module.type == "project.tab" for module in self.modules) and "projects:read" not in scopes:
             raise ValueError("project.tab requires projects:read")
         storage_scopes = any(scope in scopes for scope in ("storage:read", "storage:write"))

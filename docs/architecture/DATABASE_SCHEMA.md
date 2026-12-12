@@ -28,6 +28,8 @@ Revision `0021_local_build_queue` adds `publisher_builds`, with a unique reposit
 
 Revision `0022_build_logs` adds `publisher_build_logs`, keyed by build, attempt and log position. The build foreign key cascades deletion and the position constraint limits each attempt to five entries. The queue can record a terminal `cancelled` state. Downgrade requires empty log and cancellation history.
 
+Revision `0023_tool_invocations` adds `extension_tool_invocations`. It binds invocation IDs to a workspace and installation, records actor, release, revision and artifact evidence, and indexes successful calls by minute for transactional limits. The partial unique index bounds repeated rejection audit rows. Downgrade requires an empty invocation audit.
+
 ## 1. Schema Design Philosophy
 
 The database follows a **strict hybrid relational architecture**:

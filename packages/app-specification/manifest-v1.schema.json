@@ -81,11 +81,12 @@
               "projects:read",
               "storage:read",
               "storage:write",
-              "tools:discover"
+              "tools:discover",
+              "tools:invoke"
             ],
             "type": "string"
           },
-          "maxItems": 5,
+          "maxItems": 6,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true
@@ -173,6 +174,17 @@
           "pattern": "\\S",
           "title": "Description",
           "type": "string"
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolOperation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -181,6 +193,28 @@
         "description"
       ],
       "title": "ToolContribution",
+      "type": "object"
+    },
+    "ToolOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "storage.count",
+          "title": "Type",
+          "type": "string"
+        },
+        "collection": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Collection",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "collection"
+      ],
+      "title": "ToolOperation",
       "type": "object"
     }
   },

@@ -49,6 +49,7 @@ from src.models.app_registry import (
 from src.models.developer_portal import PublisherBuild, PublisherBuildLog, PublisherRepository
 from src.models.marketplace import MarketplaceSubmission
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
+from src.models.extension_tools import ExtensionToolInvocation
 
 __all__ = [
     "Base",
@@ -57,6 +58,7 @@ __all__ = [
     "ExtensionCollection",
     "ExtensionRecord",
     "ExtensionStorageCredential",
+    "ExtensionToolInvocation",
     "AppPublisher",
     "RegistryApp",
     "RegistryAppArtifact",

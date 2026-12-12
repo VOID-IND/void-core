@@ -3,7 +3,8 @@ export type ExtensionScopeV1 =
   | "projects:read"
   | "storage:read"
   | "storage:write"
-  | "tools:discover";
+  | "tools:discover"
+  | "tools:invoke";
 
 export type ExtensionModuleTypeV1 = "workspace.page" | "project.tab";
 
@@ -24,6 +25,7 @@ export interface ExtensionToolV1 {
   id: string;
   title: string;
   description: string;
+  operation?: { type: "storage.count"; collection: string } | null;
 }
 
 export interface ExtensionManifestV1 {

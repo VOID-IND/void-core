@@ -1,5 +1,11 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Workspace tool invocation · 2026-12-12
+
+- Declare `storage.count` with `tools:invoke`, `tools:discover` and `storage:read`. Read the current pins from discovery before calling the REST invocation endpoint or MCP `invoke_extension_tool`. The MCP scope is `extensions:invoke`. [Invocation contract](../architecture/EXTENSION_ARCHITECTURE.md#workspace-tool-invocation)
+- Migration `0023_tool_invocations` adds workspace manager audit and fixed-minute quotas. The hosted build worker stays disabled on Hobby. No new provider or secret is required.
+- All 124 API tests and six VDK tests passed. The disposable PostgreSQL migration round trip and drift check passed. Chrome verified invocation consent at three viewport widths, a successful tool call, rejection after disable, and the workspace audit.
+
 ## Workspace tool discovery · 2026-12-12
 
 - GET `/api/v1/extension-host/workspaces/{workspace_id}/tools` and the `discover_extension_tools` Core MCP command share the same consent and artifact checks. The VDK packages tool-only manifests. MCP OAuth clients need `extensions:read`. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)

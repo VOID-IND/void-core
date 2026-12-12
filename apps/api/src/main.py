@@ -111,11 +111,14 @@ async def extension_health_check():
         return JSONResponse({"status": "disabled"}, status_code=404, headers={"Cache-Control": "no-store"})
     try:
         async with async_session_maker() as session:
-            ready = await session.scalar(text("SELECT to_regclass('publisher_build_logs') IS NOT NULL"))
+            ready, tool_invocations = (await session.execute(text(
+                "SELECT to_regclass('publisher_build_logs') IS NOT NULL, "
+                "to_regclass('extension_tool_invocations') IS NOT NULL"
+            ))).one()
     except SQLAlchemyError:
-        ready = False
+        ready = tool_invocations = False
     return JSONResponse(
-        {"status": "ready" if ready else "unavailable"},
+        {"status": "ready" if ready else "unavailable", "tool_invocations": tool_invocations},
         status_code=200 if ready else 503,
         headers={"Cache-Control": "no-store"},
     )

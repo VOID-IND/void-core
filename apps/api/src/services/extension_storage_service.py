@@ -225,6 +225,15 @@ class ExtensionStorageService:
         cursor = rows[limit - 1].id if len(rows) > limit else None
         return rows[:limit], cursor
 
+    async def count(self, context: StorageContext, name: str) -> int:
+        collection = await self._collection(context, name)
+        if collection is None:
+            return 0
+        return await self.db.scalar(
+            self._record_query(context).with_only_columns(func.count(ExtensionRecord.id))
+            .where(ExtensionRecord.collection_id == collection.id)
+        ) or 0
+
     async def save(
         self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None
     ) -> ExtensionRecord:

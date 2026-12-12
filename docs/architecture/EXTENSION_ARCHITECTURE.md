@@ -12,8 +12,8 @@
 | `name`, `description`, `version` | Distribution metadata and independent release version. Versions are numeric `major.minor.patch` with up to nine digits per component. |
 | `platformApi` | Inclusive `minimum` and exclusive `maximumExclusive`. The validator compares both numerically with an explicit host version. |
 | `modules` | Up to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. A manifest must declare at least one module or tool. |
-| `tools` | Optional list of up to 16 unique tool IDs, titles and descriptions. Tool declarations require `tools:discover` consent. |
-| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write` and `tools:discover`. Project tabs require `projects:read`. |
+| `tools` | Optional list of up to 16 unique tool IDs, titles and descriptions with an optional read-only operation. Tool declarations require `tools:discover` consent. |
+| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write`, `tools:discover` and `tools:invoke`. Project tabs require `projects:read`. |
 | `storage.collections` | Up to 16 unique collection names. Each declares a versioned schema file under `schemas/`. Collection declarations and storage scopes appear together. |
 | `runtime.type` | The initial type is `declarative`. |
 
@@ -31,7 +31,15 @@ The private preview records version offers and installation consent. Workspace a
 
 GET `/api/v1/extension-host/workspaces/{workspace_id}/tools` uses the human session and workspace `ai.read` capability. Use `before` and `limit` to page by installation, with a maximum of 20 installations per page. Each item includes tool metadata, app ID, installation ID and revision, release ID and version, and artifact SHA-256. Responses are uncached. An installation must have `tools:discover` in its effective consent and matching lifecycle event, and its artifact must still be verified and unrevoked.
 
-MCP clients can call the Core `discover_extension_tools` command. OAuth clients request `extensions:read` and remain bound to any workspace pin on the token. The command returns publisher-supplied text as untrusted data. Discovery has no tool invocation path. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)
+MCP clients can call the Core `discover_extension_tools` command. OAuth clients request `extensions:read` and remain bound to any workspace pin on the token. The command returns publisher-supplied text as untrusted data. [Tool discovery ADR](../decisions/0021-workspace-tool-discovery.md)
+
+## Workspace tool invocation
+
+Declare `"operation":{"type":"storage.count","collection":"notes"}` on a tool to count records in one of the manifest's declared collections. Request `tools:invoke` and `storage:read` in addition to `tools:discover`. The operation reads the app's direct installation partition. For a discovery-only tool, omit `operation`.
+
+POST `/api/v1/extension-host/workspaces/{workspace_id}/tools/{installation_id}/{tool_id}/invoke` with `installation_revision` and `artifact_digest` from discovery. The API checks workspace `ai.read`, installation consent, the matching event and the unrevoked artifact on every invocation. Stale pins return HTTP 409 and a depleted budget returns HTTP 429 with `Retry-After`. The UTC-minute budgets are 10 calls per actor per installation and 60 calls per installation across actors.
+
+The Core MCP command `invoke_extension_tool` takes the same pins and IDs. MCP OAuth requires `extensions:invoke` and honors the workspace pin. Workspace managers can read the cursor-paginated audit at GET `/api/v1/extension-host/workspaces/{workspace_id}/tool-invocations`. [Invocation ADR](../decisions/0022-workspace-tool-invocation.md)
 
 ## Private registry preview
 

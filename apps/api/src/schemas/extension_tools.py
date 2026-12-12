@@ -1,10 +1,11 @@
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field
 
-from src.schemas.app_registry import RegistryRequest, RegistryResponse
-from src.schemas.extension_manifest import AppId, ReleaseVersion, ToolContribution
+from src.schemas.app_registry import Digest, RegistryRequest, RegistryResponse, Revision
+from src.schemas.extension_manifest import AppId, ReleaseVersion, Slug, ToolContribution
 
 DEFAULT_TOOL_PAGE_SIZE = 20
 ToolPageSize = Annotated[int, Field(strict=True, ge=1, le=DEFAULT_TOOL_PAGE_SIZE)]
@@ -28,4 +29,43 @@ class InstalledTool(RegistryResponse):
 
 class InstalledToolPage(RegistryResponse):
     items: list[InstalledTool]
+    next_cursor: UUID | None
+
+
+class ToolInvocationTarget(RegistryRequest):
+    installation_revision: Revision
+    artifact_digest: Digest
+
+
+class ToolInvocationRequest(ToolInvocationTarget):
+    workspace_id: UUID
+    installation_id: UUID
+    tool_id: Slug
+
+
+class ToolInvocationResponse(RegistryResponse):
+    invocation_id: UUID
+    installation_id: UUID
+    installation_revision: int
+    version_id: UUID
+    artifact_digest: Digest
+    tool_id: Slug
+    count: int
+
+
+class ToolInvocationAuditEntry(RegistryResponse):
+    id: UUID
+    actor_id: UUID | None
+    installation_id: UUID
+    installation_revision: int
+    version_id: UUID
+    artifact_digest: Digest | None
+    tool_id: Slug
+    outcome: Literal["succeeded", "denied", "limited"]
+    reason: str | None
+    created_at: datetime
+
+
+class ToolInvocationAuditPage(RegistryResponse):
+    items: list[ToolInvocationAuditEntry]
     next_cursor: UUID | None
