@@ -194,7 +194,7 @@ The VDK registers the release, uploads its package and submits the artifact dige
 
 ## Developer portal preview
 
-Production central review uses developer opt-in under **Settings & CapBAC** and the **Developer** sidebar. Publisher submissions go to VOID Control. Central approvals publish the exact release and digest to Market in every workspace. Local installation still requires a workspace manager to approve consent. [Central review contract](../decisions/0026-central-marketplace-control.md)
+Production central review uses developer opt-in under **Settings & CapBAC** and the **Developer** sidebar. Publisher submissions go to VOID Control. Central approvals publish the exact release and digest to Market in every workspace. Local installation still requires a workspace manager to approve consent. [Central review contract](../decisions/0026-central-marketplace-control.md) · [Control sign-in](../decisions/0027-control-password-sign-in.md)
 
 Enable `DEVELOPER_PORTAL_ENABLED=true` on the loopback marketplace API and `NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=true` in the local web build. The existing marketplace and registry settings still apply. A verified account opens **Developer portal** in the personal sidebar and creates or selects a publisher. In **GitHub repositories**, enter the authorized app ID and `owner/repo` from the operator's mapping. VOID verifies the canonical repository and stores its numeric ID. GitHub OAuth onboarding remains future work.
 

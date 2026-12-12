@@ -1,9 +1,13 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## VOID Control sign-in · 2026-12-12
+
+- Deploy the Core Control API before the standalone Control form. The existing administrator credentials continue to work after deployment. Password-only sessions replace previous sessions, and Core still accepts the legacy form payload during the cutover. No migration is needed. [Control sign-in ADR](../decisions/0027-control-password-sign-in.md)
+
 ## Central marketplace review · 2026-12-12
 
 - VOID Control source lives in `VOID-IND/void-control`. Production flags move app approval away from workspace roles. Existing apps retain their installations, and only centrally approved releases are discoverable globally.
-- Migration `0026_central_marketplace` adds developer preferences, global review evidence and server-side Control session state. The separate admin must enroll an authenticator and choose a password before any review. [Control rollout](../decisions/0026-central-marketplace-control.md)
+- Migration `0026_central_marketplace` adds developer preferences, global review evidence and server-side Control session state. The separate admin enrolls an email and password before any review. [Control rollout](../decisions/0026-central-marketplace-control.md)
 
 ## Workspace Market and My Apps · 2026-12-12
 

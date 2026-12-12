@@ -27,7 +27,6 @@ class Settings(BaseSettings):
     CONTROL_SERVICE_KEY: SecretStr | None = None
     CONTROL_ADMIN_EMAIL: str = ""
     CONTROL_ADMIN_PASSWORD_HASH: SecretStr | None = None
-    CONTROL_ADMIN_TOTP_SECRET: SecretStr | None = None
 
     @property
     def local_extension_platform(self) -> bool:

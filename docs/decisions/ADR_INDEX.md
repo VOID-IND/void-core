@@ -30,3 +30,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0024](0024-intelligence-application-knowledge.md) | Application Knowledge in VOID Intelligence | `Accepted` | 2026-12-12 | Versioned VDK retrieval, hosted record permissions and revalidated citations. |
 | [ADR-0025](0025-workspace-market-experience.md) | Workspace Market and My Apps | `Accepted` | 2026-12-12 | Storefront discovery, workspace listing withdrawal and fresh installation identities. |
 | [ADR-0026](0026-central-marketplace-control.md) | Central marketplace review | `Accepted` | 2026-12-12 | Separate developer opt-in, Control authentication and global review. |
+| [ADR-0027](0027-control-password-sign-in.md) | VOID Control password sign-in | `Accepted` | 2026-12-12 | Preconfigured administrator and throttled password verification. |

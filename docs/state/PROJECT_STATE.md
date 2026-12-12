@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## VOID Control sign-in · 2026-12-12
+
+- VOID Control uses the enrolled administrator email and password. Core still verifies the service credential, throttles login attempts in PostgreSQL, and issues revocable 20-minute sessions. [Control sign-in ADR](../decisions/0027-control-password-sign-in.md)
+
 ## Central marketplace review · 2026-12-12
 
 - Developer opt-in is separate from workspace roles. A locked-down Control application reviews the exact verified artifact and can publish it globally. Each workspace independently approves installation. [Central review ADR](../decisions/0026-central-marketplace-control.md)

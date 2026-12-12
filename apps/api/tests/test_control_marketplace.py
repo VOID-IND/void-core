@@ -1,11 +1,7 @@
-import base64
-import time
-
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import delete
 
-from src.api.v1.control import _totp
 from src.core.config import settings
 from src.core.security import hash_password
 from src.models.workspace import Workspace
@@ -15,7 +11,6 @@ from test_developer_portal import portal
 pytestmark = pytest.mark.asyncio
 BASE = "/api/v1/control"
 KEY = "test-control-server-key-used-only-with-isolated-postgres"
-SECRET = b"test authentication data for local integration"
 
 
 @pytest.fixture
@@ -24,18 +19,16 @@ def control(monkeypatch):
     monkeypatch.setattr(settings, "CONTROL_SERVICE_KEY", SecretStr(KEY))
     monkeypatch.setattr(settings, "CONTROL_ADMIN_EMAIL", "operator@example.test")
     monkeypatch.setattr(settings, "CONTROL_ADMIN_PASSWORD_HASH", SecretStr(hash_password("separate test password")))
-    monkeypatch.setattr(settings, "CONTROL_ADMIN_TOTP_SECRET", SecretStr(base64.b32encode(SECRET).decode()))
     return {"X-Void-Control-Key": KEY}
 
 
 def login_payload():
     return {
         "email": "operator@example.test", "password": "separate test password",
-        "code": _totp(SECRET, int(time.time()) // 30),
     }
 
 
-async def test_control_requires_separate_session_rejects_totp_replay_and_revokes_logout(registry, control):
+async def test_control_password_sign_in_replaces_session_and_revokes_logout(registry, control):
     client = registry.client
     assert (await client.get(f"{BASE}/submissions", headers=session_headers(registry.administrator))).status_code == 401
     assert (await client.post(f"{BASE}/session", headers={**control, "Origin": "https://foreign.example"},
@@ -43,7 +36,12 @@ async def test_control_requires_separate_session_rejects_totp_replay_and_revokes
     auth = data(await client.post(f"{BASE}/session", headers=control, json=login_payload()))
     headers = {**control, "X-Void-Control-Session": auth["session"]}
     assert data(await client.get(f"{BASE}/submissions", headers=headers)) == []
-    assert (await client.post(f"{BASE}/session", headers=control, json=login_payload())).status_code == 401
+    assert (await client.post(f"{BASE}/session", headers=control,
+                             json={**login_payload(), "email": "other@example.test"})).status_code == 401
+    assert (await client.get(f"{BASE}/submissions", headers=headers)).status_code == 200
+    replacement = data(await client.post(f"{BASE}/session", headers=control, json=login_payload()))
+    assert (await client.get(f"{BASE}/submissions", headers=headers)).status_code == 401
+    headers["X-Void-Control-Session"] = replacement["session"]
     assert data(await client.delete(f"{BASE}/session", headers=headers))
     assert (await client.get(f"{BASE}/submissions", headers=headers)).status_code == 401
 

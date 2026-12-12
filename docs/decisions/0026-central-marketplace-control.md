@@ -2,6 +2,8 @@
 
 **Status** Accepted · 2026-12-12
 
+[ADR 0027](0027-control-password-sign-in.md) supersedes the sign-in requirements in this decision.
+
 Developer access is a self-service account preference for active, verified standard users. It confers publisher access through existing ownership checks. Workspace roles remain relevant to installation consent and do not confer release-review authority. Existing installations remain manageable. Historical workspace approvals do not become global publications.
 
 Publishers link a dedicated repository. The operator can map a private repository. Public repositories can self-link through a committed `void-publisher.json` with the publisher and app IDs and can be verified without the shared GitHub credential. Package intake continues to verify the pinned GitHub commit and the exact artifact digest. The selected workspace records submission provenance. Publisher release history spans workspaces.
