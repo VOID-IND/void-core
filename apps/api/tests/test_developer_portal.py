@@ -47,7 +47,7 @@ class PortalFixture:
     async def link(self, actor=None, **changes):
         return await self.registry.client.post(
             self.repositories, headers=session_headers(actor or self.registry.publisher),
-            json={"app_key": "orbit.canvas", "repository": REPOSITORY.upper(), **changes},
+            json={"app_key": "examples.note-board", "repository": REPOSITORY.upper(), **changes},
         )
 
     async def submit(self, link, *, content=None, actor=None, workspace=None, media_type="application/zip"):
@@ -109,9 +109,9 @@ async def portal(registry, monkeypatch):
     monkeypatch.setattr(settings, "FRONTEND_ORIGIN", "http://127.0.0.1:3316")
     monkeypatch.setattr(settings, "PRIVATE_MARKETPLACE_ENABLED", True)
     monkeypatch.setattr(settings, "DEVELOPER_PORTAL_ENABLED", True)
-    monkeypatch.setattr(settings, "MARKETPLACE_GITHUB_REPOSITORIES", {"orbit.canvas": REPOSITORY})
+    monkeypatch.setattr(settings, "MARKETPLACE_GITHUB_REPOSITORIES", {"examples.note-board": REPOSITORY})
     monkeypatch.setattr(settings, "MARKETPLACE_GITHUB_TOKEN", None)
-    publisher = data(await registry.create_publisher(slug="orbit", namespace="orbit"), 201)
+    publisher = data(await registry.create_publisher(slug="examples", namespace="examples"), 201)
     sources = fixture_files()
     package = BytesIO()
     with ZipFile(package, "w") as archive:

@@ -36,13 +36,13 @@ async function shot(page, name) {
 
 try {
   await signIn(publisher, "marketplace-publisher@example.com", "member");
-  assert.equal(await link(publisher, "Apps").count(), 0, "The member is not a marketplace reviewer.");
+  assert.equal(await link(publisher, "My Apps").count(), 0, "The member is not a marketplace reviewer.");
   await link(publisher, "Developer portal").click();
-  await publisher.getByLabel("Publisher name").fill("ORBIT");
-  await publisher.getByLabel("Publisher slug").fill("orbit");
-  await publisher.getByLabel("App namespace").fill("orbit");
+  await publisher.getByLabel("Publisher name").fill("Examples");
+  await publisher.getByLabel("Publisher slug").fill("examples");
+  await publisher.getByLabel("App namespace").fill("examples");
   await button(publisher, "Create publisher").click();
-  await publisher.getByLabel("App ID", { exact: true }).fill("orbit.canvas");
+  await publisher.getByLabel("App ID", { exact: true }).fill("examples.note-board");
   await publisher.getByLabel("GitHub repository", { exact: true }).fill("void-ind/marketplace-demo-source");
   await button(publisher, "Link repository").click();
   await publisher.getByRole("region", { name: "GitHub repositories" })
@@ -133,10 +133,10 @@ try {
   await publisher.setViewportSize({ width: 1440, height: 900 });
 
   await signIn(reviewer, "canvas-owner@example.com", "owner");
-  await link(reviewer, "Apps").click();
+  await link(reviewer, "Market").click();
   const reviews = reviewer.getByRole("region", { name: "Marketplace reviews" });
   await reviews.getByRole("button", { name: "Review", exact: true }).click();
-  const dialog = reviewer.getByRole("dialog", { name: "Review ORBIT Canvas" });
+  const dialog = reviewer.getByRole("dialog", { name: "Review Example Notes" });
   if (provenance) {
     await dialog.getByText(provenance.artifact_digest, { exact: true }).waitFor();
     await dialog.getByText(provenance.build.tree_sha, { exact: true }).waitFor();
@@ -148,8 +148,8 @@ try {
   }
   await dialog.getByLabel("Review note").fill("Pinned source and artifact reviewed.");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-  await reviews.getByText("ORBIT Canvas approved.", { exact: true }).waitFor();
-  assert.equal(await link(reviewer, "ORBIT Canvas").count(), 0, "Review never grants installation consent.");
+  await reviews.getByText("Example Notes approved.", { exact: true }).waitFor();
+  assert.equal(await reviewer.locator("aside").getByRole("link", { name: "Example Notes", exact: true }).count(), 0, "Review never grants installation consent.");
 
   await button(publisher, "Refresh status").click();
   await history.getByText("Approved", { exact: true }).waitFor();

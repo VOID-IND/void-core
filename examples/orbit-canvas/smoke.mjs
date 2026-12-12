@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const { chromium } = await import(process.env.VOID_PLAYWRIGHT_MODULE ?? "playwright-core");
 const web = process.env.VOID_CANVAS_WEB_URL ?? "http://127.0.0.1:3316";
@@ -27,10 +30,25 @@ const shot = async (name) => {
   if (screenshots) await page.screenshot({ path: join(screenshots, `${name}.png`), animations: "disabled" });
 };
 
-async function install(capturePermissions = false) {
-  await link("Apps").click();
-  await page.getByText("orbit.canvas · 0.3.0", { exact: true }).waitFor();
-  assert.equal(await boardLink.count(), 0, "Catalog entry grants no access before consent");
+async function install(capturePermissions = false, version = "0.3.0") {
+  await link("Market").click();
+  const search = page.getByRole("searchbox", { name: "Search apps" });
+  await search.fill("unmatched app");
+  await page.getByText("No apps match your search.").waitFor();
+  await search.fill("Orbit Canvas");
+  if (capturePermissions) {
+    await shot("market-desktop");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await button("Toggle sidebar").click();
+    await page.getByRole("region", { name: "Application catalog" }).getByRole("link", { name: /ORBIT Canvas/ }).click({ trial: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot("market-mobile");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button("Toggle sidebar").click();
+  }
+  await page.getByRole("region", { name: "Application catalog" }).getByRole("link", { name: /ORBIT Canvas/ }).click();
+  await page.getByText(`orbit.canvas · ${version}`, { exact: true }).waitFor();
+  await boardLink.waitFor({ state: "detached" });
   await button("Install").click();
   const dialog = page.getByRole("dialog", { name: "Install ORBIT Canvas" });
   await dialog.getByText("projects:read", { exact: true }).waitFor();
@@ -43,7 +61,8 @@ async function install(capturePermissions = false) {
   }
   await button("Approve and install").click();
   await page.getByText("ORBIT Canvas installed.", { exact: true }).waitFor();
-  await boardLink.click();
+  await link("My Apps").click();
+  await page.getByRole("region", { name: "Installed apps" }).getByRole("link", { name: "Open", exact: true }).click();
   await page.getByText("No whiteboards yet.", { exact: true }).waitFor();
 }
 
@@ -73,6 +92,28 @@ async function coreProjects() {
   await link("Projects").click();
   await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
   await button("New Project").waitFor();
+}
+
+async function offerUpdate(response) {
+  const fixture = await mkdtemp(join(tmpdir(), "void-canvas-update-"));
+  try {
+    for (const entry of ["void.manifest.json", "schemas", "ui"]) {
+      await cp(new URL(entry, import.meta.url), join(fixture, entry), { recursive: true });
+    }
+    const manifestPath = join(fixture, "void.manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest.version = "0.3.1";
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const { authorization } = await response.request().allHeaders();
+    const workspace = new URL(response.url()).pathname.match(/\/workspaces\/([^/]+)/)?.[1];
+    assert(workspace && authorization.startsWith("Bearer "));
+    const cli = fileURLToPath(new URL("../../packages/vdk/bin/void-vdk.mjs", import.meta.url));
+    execFileSync(process.execPath, [cli, "offer-local", fixture, `${api}/api/v1`, workspace], {
+      env: { ...process.env, VOID_ACCESS_TOKEN: authorization.slice("Bearer ".length) },
+    });
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
 }
 
 async function askIntelligence() {
@@ -159,6 +200,14 @@ try {
   await boardLink.click();
   await item("Workspace A architecture revised").waitFor();
   assert.equal(await item(recordB.data.title).count(), 0);
+  await offerUpdate(responseA);
+  await link("My Apps").click();
+  await button("Review update").click();
+  await page.getByRole("dialog", { name: "Update ORBIT Canvas to 0.3.1" }).waitFor();
+  await button("Approve and update").click();
+  await page.getByText("ORBIT Canvas updated.", { exact: true }).waitFor();
+  await boardLink.click();
+  await item("Workspace A architecture revised").waitFor();
 
   let sourceRequest;
   if (intelligence) {
@@ -193,7 +242,7 @@ try {
     await button("Toggle sidebar").click();
   }
 
-  await link("Apps").click();
+  await link("My Apps").click();
   await button("Disable").click();
   await page.getByText("ORBIT Canvas disabled.", { exact: true }).waitFor();
   await boardLink.waitFor({ state: "detached" });
@@ -216,12 +265,12 @@ try {
   await button("Create Project").click();
   await page.getByText("Core works without Canvas", { exact: true }).waitFor();
 
-  await link("Apps").click();
+  await link("My Apps").click();
   await button("Enable").click();
   await page.getByText("ORBIT Canvas enabled.", { exact: true }).waitFor();
   await boardLink.click();
   await item("Workspace A architecture revised").waitFor();
-  await link("Apps").click();
+  await link("My Apps").click();
   await button("Uninstall").click();
   await button("Uninstall app").click();
   await page.getByText("ORBIT Canvas uninstalled.", { exact: true }).waitFor();
@@ -229,13 +278,16 @@ try {
   assert.equal((await page.request.get(recordUrl, { headers: { Authorization: authorization } })).status(), 404);
   await coreProjects();
   await page.getByText("Core works without Canvas", { exact: true }).waitFor();
+  await install(false, "0.3.1");
+  assert.equal(await item("Workspace A architecture revised").count(), 0);
   await switchWorkspace("A", "B");
   await boardLink.click();
   await item("Workspace B plan").waitFor();
-  console.log("Browser lifecycle passed: catalog, consent, drawing, save/reopen, isolation, disable, enable, uninstall, and Core projects.");
+  console.log("Browser lifecycle passed: Market search, detail, consent, My Apps, drawing, update, isolation, disable, uninstall, and fresh reinstall.");
   if (intelligence) console.log("Intelligence passed: real Canvas text, keyboard citation, record identity, no saved answer, and revocation.");
 } catch (error) {
-  await shot("failure");
+  console.error(error);
+  if (screenshots) await page.screenshot({ path: join(screenshots, "failure.png"), timeout: 3000 }).catch(() => {});
   throw error;
 } finally {
   await browser.close();

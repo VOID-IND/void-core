@@ -6,7 +6,7 @@ from time import time_ns
 import uuid
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -99,6 +99,7 @@ class WorkspaceAppOffer(Base, RegistryRecord):
     offered_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WorkspaceAppInstallation(Base, RegistryRecord):
@@ -129,7 +130,8 @@ class WorkspaceAppInstallation(Base, RegistryRecord):
             name="ck_registry_installation_status",
         ),
         CheckConstraint("revision >= 0", name="ck_registry_installation_revision"),
-        UniqueConstraint("workspace_id", "app_id", name="uq_workspace_installed_app"),
+        Index("uq_workspace_current_app", "workspace_id", "app_id", unique=True,
+              postgresql_where=text("status <> 'revoked'")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)

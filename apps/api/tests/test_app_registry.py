@@ -547,6 +547,42 @@ def note_schema_files(manifest: dict, schema: dict = NOTE_SCHEMA) -> dict:
     return {manifest["storage"]["collections"][0]["schemaPath"]: schema}
 
 
+async def test_market_browse_is_workspace_scoped_and_reinstall_uses_fresh_storage(registry, registry_manifest):
+    publisher = data(await registry.create_publisher(), 201)
+    release, artifact = await offered_package(registry, publisher, registry_manifest, note_schema_files(registry_manifest))
+    owner = session_headers(registry.administrator)
+    member = session_headers(registry.member)
+    market = registry.workspace_path(registry.workspace, "market")
+    assert data(await registry.client.get(market, headers=member))[0]["version"]["id"] == release["id"]
+    assert (await registry.client.get(market, headers=session_headers(registry.second_owner))).status_code == 403
+    other_market = registry.workspace_path(registry.second_workspace, "market")
+    assert data(await registry.client.get(other_market, headers=session_headers(registry.second_owner))) == []
+    install_url = registry.workspace_path(registry.workspace, "installations")
+    approval = consent_for(release, artifact)
+    assert (await registry.client.post(install_url, headers=member, json=approval)).status_code == 403
+    first = data(await registry.client.post(install_url, headers=owner, json=approval))
+    offer = data(await registry.client.get(market, headers=member))[0]
+    withdraw_url = registry.workspace_path(registry.workspace, f"offers/{offer['id']}/withdraw")
+    assert (await registry.client.post(withdraw_url, headers=member)).status_code == 403
+    assert (await registry.client.post(withdraw_url, headers=owner)).status_code == 409
+    first_token = storage_auth(await mint(registry, first, ["storage:read", "storage:write"]))
+    record = data(await registry.client.post(NOTES, headers=first_token, json={"title": "private historical note"}), 201)
+    data(await registry.client.post(f"{install_url}/{first['id']}/revoke", headers=owner,
+                                    json={"expected_revision": first["revision"]}))
+    second = data(await registry.client.post(install_url, headers=owner, json=approval))
+    assert second["id"] != first["id"]
+    assert data(await registry.client.post(install_url, headers=owner, json=approval))["id"] == second["id"]
+    second_token = storage_auth(await mint(registry, second, ["storage:read"]))
+    assert data(await registry.client.get(NOTES, headers=second_token))["items"] == []
+    assert (await registry.client.get(f"{NOTES}/{record['id']}", headers=second_token)).status_code == 404
+    assert (await registry.client.get(NOTES, headers=first_token)).status_code == 401
+    data(await registry.client.post(f"{install_url}/{second['id']}/revoke", headers=owner,
+                                    json={"expected_revision": second["revision"]}))
+    assert data(await registry.client.post(withdraw_url, headers=owner))
+    assert data(await registry.client.get(market, headers=member)) == []
+    assert (await registry.client.post(install_url, headers=owner, json=approval)).status_code == 404
+
+
 async def test_extension_collection_validates_and_pages_records(registry, registry_manifest):
     pub = data(await registry.create_publisher(), 201)
     release, artifact = await offered_package(registry, pub, registry_manifest, note_schema_files(registry_manifest))

@@ -1,5 +1,10 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Workspace Market and My Apps · 2026-12-12
+
+- Market has workspace search and per-app detail routes. My Apps lists current installations and launch links. Production publishing still requires a mapped private repository and separate reviewer. Canvas `0.3.0` source is in `VOID-IND/orbit-canvas`. [Market ADR](../decisions/0025-workspace-market-experience.md)
+- Apply `0024_market_offers` before deploying API code that uses workspace listing withdrawal. Apply `0025_app_reinstallation` after deployment to unlock fresh identities for reinstall. A revoked installation retains its data and remains terminal.
+
 ## Phase 9 application knowledge · 2026-12-12
 
 - `storage.collection` retrieval contract v1 is available through the private VDK manifest and JSON Schema. `intelligence:read` approval binds the verified provider declarations to the installation. ORBIT Canvas `0.3.0` projects board titles and element text through the same contract. [Provider contract](../architecture/EXTENSION_ARCHITECTURE.md#void-intelligence-retrieval-contract-v1)

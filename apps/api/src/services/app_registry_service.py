@@ -217,25 +217,50 @@ class AppRegistryService:
         return artifact
 
     async def list_offers(
-        self, actor: User, workspace_id: UUID, before: UUID | None, limit: int
+        self, actor: User, workspace_id: UUID, before: UUID | None, limit: int, *, browse: bool = False,
     ) -> list[tuple[WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact | None]]:
-        await self.require_workspace_manager(actor, workspace_id)
+        if browse:
+            await self.auth.assert_capability(actor, workspace_id, "workspace.read")
+        else:
+            await self.require_workspace_manager(actor, workspace_id)
         query = (
             select(WorkspaceAppOffer, RegistryAppVersion, RegistryAppArtifact)
             .join(RegistryAppVersion, RegistryAppVersion.id == WorkspaceAppOffer.version_id)
             .outerjoin(RegistryAppArtifact, RegistryAppArtifact.version_id == RegistryAppVersion.id)
-            .where(WorkspaceAppOffer.workspace_id == workspace_id)
+            .where(WorkspaceAppOffer.workspace_id == workspace_id, WorkspaceAppOffer.withdrawn_at.is_(None))
         )
+        if browse:
+            query = query.where(RegistryAppArtifact.id.is_not(None), RegistryAppArtifact.revoked_at.is_(None))
         if before is not None:
             query = query.where(WorkspaceAppOffer.id < before)
         rows = await self.db.execute(query.order_by(WorkspaceAppOffer.id.desc()).limit(limit))
         return [(offer, release, artifact) for offer, release, artifact in rows]
 
+    async def withdraw_offer(self, actor: User, workspace_id: UUID, offer_id: UUID) -> None:
+        await self.require_workspace_manager(actor, workspace_id)
+        offer = await self.db.scalar(select(WorkspaceAppOffer).where(
+            WorkspaceAppOffer.workspace_id == workspace_id, WorkspaceAppOffer.id == offer_id,
+        ).with_for_update())
+        if offer is None:
+            raise HTTPException(404, "Workspace offer not found.")
+        if offer.withdrawn_at is not None:
+            return
+        installed = await self.db.scalar(select(WorkspaceAppInstallation.id).where(
+            WorkspaceAppInstallation.workspace_id == workspace_id,
+            WorkspaceAppInstallation.version_id == offer.version_id,
+            WorkspaceAppInstallation.status != "revoked",
+        ))
+        if installed is not None:
+            raise HTTPException(409, "Uninstall the current release before removing its listing.")
+        offer.withdrawn_at = datetime.now(timezone.utc)
+
     async def _offered_release(self, workspace_id: UUID, payload: ReleaseTarget) -> RegistryAppVersion:
         release = await self.db.scalar(
             select(RegistryAppVersion)
             .join(WorkspaceAppOffer, WorkspaceAppOffer.version_id == RegistryAppVersion.id)
-            .where(WorkspaceAppOffer.workspace_id == workspace_id, RegistryAppVersion.id == payload.version_id)
+            .where(WorkspaceAppOffer.workspace_id == workspace_id, RegistryAppVersion.id == payload.version_id,
+                   WorkspaceAppOffer.withdrawn_at.is_(None))
+            .with_for_update(read=True, of=WorkspaceAppOffer)
         )
         if release is None:
             raise HTTPException(status_code=404, detail="No offer for this version in the workspace.")
@@ -294,7 +319,7 @@ class AppRegistryService:
                 workspace_id=workspace_id, app_id=release.app_id, version_id=release.id,
                 approved_scopes=approved_scopes, consented_by=actor.id,
             )
-            .on_conflict_do_nothing(constraint="uq_workspace_installed_app")
+            .on_conflict_do_nothing()
             .returning(WorkspaceAppInstallation)
         )
         installation = created
@@ -305,12 +330,13 @@ class AppRegistryService:
                     .where(
                         WorkspaceAppInstallation.workspace_id == workspace_id,
                         WorkspaceAppInstallation.app_id == release.app_id,
+                        WorkspaceAppInstallation.status != "revoked",
                     )
                     .with_for_update()
                 )
-            ).one()
-        if installation.status == "revoked" or installation.version_id != release.id:
-            raise HTTPException(status_code=409, detail="The app has a different or revoked installation.")
+            ).one_or_none()
+        if installation is None or installation.version_id != release.id:
+            raise HTTPException(status_code=409, detail="The installation changed. Refresh the catalog and try again.")
         artifact = await self._verified_artifact(payload)
         if installation.status == "pending_verification":
             installation.artifact_digest = artifact.digest

@@ -17,9 +17,10 @@ const content = iframe.contentFrame();
 const card = (tab) => tab.getByRole("listitem").filter({ has: tab.getByRole("heading", { name: "Sandbox Notes" }) });
 
 async function install() {
-  await page.getByRole("link", { name: "Apps", exact: true }).click();
+  await page.getByRole("link", { name: "Market", exact: true }).click();
   assert.equal(await app.count(), 0);
-  await card(page).getByRole("button", { name: "Install", exact: true }).click();
+  await card(page).getByRole("link", { name: /Sandbox Notes/ }).click();
+  await page.getByRole("button", { name: "Install", exact: true }).click();
   const consent = page.getByRole("dialog", { name: "Install Sandbox Notes" });
   await consent.getByText("storage:read", { exact: true }).waitFor();
   await consent.getByText("storage:write", { exact: true }).waitFor();

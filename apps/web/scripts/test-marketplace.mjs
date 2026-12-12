@@ -33,16 +33,16 @@ try {
   await button("Canvas Lab A (owner)").waitFor();
   const alerts = button("Dismiss notification prompt");
   if (await alerts.isVisible()) await alerts.click();
-  await link("Apps").click();
-  await catalog.getByText("No app releases have been offered to this workspace.").waitFor();
-  await reviews.getByRole("heading", { name: /ORBIT Canvas/ }).waitFor();
+  await link("Market").click();
+  await catalog.getByText("No apps are available in this workspace.").waitFor();
+  await reviews.getByRole("heading", { name: /Example Notes/ }).waitFor();
   assert.equal(await catalog.getByRole("button", { name: "Install" }).count(), 0);
 
   await switchWorkspace("A", "B");
   await reviews.getByText("No pending submissions.").waitFor();
   await switchWorkspace("B", "A");
   await reviews.getByRole("button", { name: "Review", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Review ORBIT Canvas" });
+  const dialog = page.getByRole("dialog", { name: "Review Example Notes" });
   const source = dialog.getByRole("link", { name: /void-ind\/marketplace-demo-source/ });
   assert.equal(await source.getAttribute("href"),
     "https://github.com/void-ind/marketplace-demo-source/tree/" + "1".repeat(40));
@@ -56,19 +56,20 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await dialog.getByLabel("Review note").fill("Commit and permissions reviewed.");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-  await reviews.getByText("ORBIT Canvas approved.", { exact: true }).waitFor();
-  assert.equal(await link("ORBIT Canvas").count(), 0, "Review must not grant installation consent.");
+  await reviews.getByText("Example Notes approved.", { exact: true }).waitFor();
+  assert.equal(await page.locator("aside").getByRole("link", { name: "Example Notes", exact: true }).count(), 0, "Review must not grant installation consent.");
+  await catalog.getByRole("link", { name: /Example Notes/ }).click();
   await catalog.getByRole("button", { name: "Install", exact: true }).click();
-  await page.getByRole("dialog", { name: "Install ORBIT Canvas" }).getByText("storage:read", { exact: true }).waitFor();
+  await page.getByRole("dialog", { name: "Install Example Notes" }).getByText("storage:read", { exact: true }).waitFor();
   await button("Approve and install").click();
-  await link("ORBIT Canvas").click();
+  await link("Example Notes").click();
   await page.getByRole("button", { name: "New note" }).waitFor();
-  await link("Apps").click();
+  await link("Market").click();
   await reviews.getByRole("button", { name: "Approved", exact: true }).click();
   await reviews.getByText("Commit and permissions reviewed.").waitFor();
   await switchWorkspace("A", "B");
-  await catalog.getByText("No app releases have been offered to this workspace.").waitFor();
-  assert.equal(await link("ORBIT Canvas").count(), 0);
+  await catalog.getByText("No apps are available in this workspace.").waitFor();
+  assert.equal(await page.locator("aside").getByRole("link", { name: "Example Notes", exact: true }).count(), 0);
   console.log("Marketplace Chrome checks passed: separate source, reviewed digest, workspace isolation, approved offer, and explicit installation consent.");
 } finally {
   await browser.close();

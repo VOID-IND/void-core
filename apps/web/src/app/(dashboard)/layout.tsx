@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { developerPortalEnabled, extensionHostEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
+import { developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
@@ -16,6 +16,7 @@ import {
   Settings,
   Users,
   Search,
+  Store,
   Bell,
   BellOff,
   PanelLeftClose,
@@ -402,6 +403,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
             <span>void</span>
           </Link>
+          {marketEnabled && activeWorkspace && (
+            <Link href="/dashboard/market" aria-current={pathname.startsWith("/dashboard/market") ? "page" : undefined}
+              className="flex shrink-0 items-center gap-1.5 rounded-md border border-border-primary px-2 py-1 text-xs font-medium text-text-primary hover:bg-surface-secondary">
+              <Store aria-hidden className="size-3.5" /> Market
+            </Link>
+          )}
 
           <div className="h-4 w-[1px] bg-border-primary mx-0.5 sm:mx-1 shrink-0" />
 
@@ -713,13 +720,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   {canManageApps && (
                       <Link href="/dashboard/apps" className={navItemClass("/dashboard/apps")}>
                         <LayoutPanelTop aria-hidden className="w-4 h-4 text-text-muted" />
-                        <span>Apps</span>
+                        <span>My Apps</span>
                       </Link>
                     )}
                   {canManageApps && hostedModules.data?.map((module) => {
                     const href = moduleHref(module);
                     return (
-                      <Link key={href} href={href} className={navItemClass(href)} aria-current={pathname === href ? "page" : undefined}>
+                      <Link key={href} href={href} className={`${navItemClass(href)} ml-4`} aria-current={pathname === href ? "page" : undefined}>
                         <LayoutPanelTop aria-hidden className="w-4 h-4 shrink-0 text-text-muted" />
                         <span className="truncate">{module.title}</span>
                       </Link>

@@ -161,7 +161,9 @@ To run the preview, apply `0016_host_storage` locally, enable `PRIVATE_APP_REGIS
 
 ## Local catalog and whiteboards
 
-With `NEXT_PUBLIC_LOCAL_APP_CATALOG_ENABLED=true` and a loopback API, workspace managers can use **Apps** to review private workspace offers and explicitly install a verified release. `void-vdk offer-local` packages, publishes, verifies and offers a release independently of workspace consent. Installation provisions the declared collections for that workspace and installation. The sidebar uses discovered active modules and generic installation/module URLs.
+Open **Market** in the dashboard top bar to search verified workspace offers and view an app's detail page. Workspace members can browse approved listings. Managers can grant installation consent from an app detail page. **Workspace → My Apps** lists current installations with launch, update, disable and uninstall controls. The sidebar and My Apps resolve launch links from the declarative host. `void-vdk offer-local` remains available for disposable test workspaces.
+
+Use `GET /api/v1/app-registry/workspaces/{workspace_id}/market` for the member-readable, cursor-paginated list of verified offers. Managers can call `POST /api/v1/app-registry/workspaces/{workspace_id}/offers/{offer_id}/withdraw` for a release with no current installation. Withdrawal hides that workspace's offer and blocks activation while keeping registry history. [Market ADR](../decisions/0025-workspace-market-experience.md)
 
 A `{"hostVersion":1,"type":"whiteboard","collection":"whiteboards"}` descriptor mounts the generic whiteboard renderer. Hosts discover its contribution through the existing extension host API. The browser lists and creates records at `/api/v1/extension-storage/workspaces/{workspace_id}/modules/{installation_id}/{module_id}/records` and opens or replaces a record by appending its ID. The human access token, approved installation scopes, pinned artifact, CapBAC, and optional project context determine access on every request. The service applies the declared JSON Schema and existing quota. Installation credentials for the direct storage API cannot read hosted partitions.
 

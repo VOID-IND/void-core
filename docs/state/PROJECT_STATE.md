@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Workspace Market and My Apps · 2026-12-12
+
+- The dashboard Market offers searchable workspace listings and app detail pages. My Apps hosts installed modules and lifecycle controls. Reinstall creates fresh storage. Workspace managers can withdraw an uninstalled release from their Market without deleting registry history. [Market ADR](../decisions/0025-workspace-market-experience.md)
+
 ## Phase 9 application knowledge · 2026-12-12
 
 - VOID Intelligence now retrieves eligible records from explicitly consented VDK providers. The versioned contract inherits the hosted module's record partition and CapBAC policy. Answers return record citations and recheck sources before release and on citation open. The first integration uses ORBIT Canvas `0.3.0`. Phase 9 deploys on the existing Vercel web and API projects and uses the existing schema and model interface. [Phase 9 ADR](../decisions/0024-intelligence-application-knowledge.md)

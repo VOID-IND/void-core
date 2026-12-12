@@ -20,9 +20,14 @@ export const privateMarketplaceEnabled = process.env.NEXT_PUBLIC_PRIVATE_MARKETP
 export const developerPortalEnabled = privateMarketplaceEnabled && process.env.NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED === "true";
 export const githubBuildsEnabled = developerPortalEnabled && process.env.NEXT_PUBLIC_GITHUB_BUILDS_ENABLED === "true";
 export const sandboxUiEnabled = process.env.NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED === "true" && extensionPlatformAvailable;
+export const marketEnabled = extensionHostEnabled && (localCatalogEnabled || privateMarketplaceEnabled);
 
 export const host = createHostClient(options);
 export const extensionRequest = createVoidTransport(options);
+
+export function marketAppHref(appKey: string) {
+  return `/dashboard/market/${encodeURIComponent(appKey)}`;
+}
 
 export function useHostedModules(workspaceId?: string, projectId?: string) {
   return useQuery({

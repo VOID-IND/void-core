@@ -59,7 +59,7 @@ if [[ "${VOID_GITHUB_BUILD_DEMO:-0}" == 1 ]]; then
 fi
 if [[ "${VOID_MARKETPLACE_DEMO:-0}" == 1 || "${VOID_DEVELOPER_DEMO:-0}" == 1 ]]; then
   export PRIVATE_MARKETPLACE_ENABLED=true NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=true
-  export MARKETPLACE_GITHUB_REPOSITORIES='{"orbit.canvas":"void-ind/marketplace-demo-source"}'
+  export MARKETPLACE_GITHUB_REPOSITORIES='{"examples.note-board":"void-ind/marketplace-demo-source"}'
   api_dir=apps/api/tests/fixtures
   api_app=marketplace_demo:app
 fi
