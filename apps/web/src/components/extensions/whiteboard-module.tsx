@@ -49,12 +49,14 @@ import {
   DEFAULT_STYLE,
   elementInMarquee,
   FILL_PALETTE,
+  fontFamilyCss,
   freedrawSvgPath,
   getHandlePositions,
   HandleKind,
   hitTestElement,
   hitTestHandle,
   makeElementId,
+  measureTextBounds,
   moveElement,
   normalizeBounds,
   Point,
@@ -66,6 +68,7 @@ import {
   toLegacyV3Whiteboard,
   ToolKind,
   ViewTransform,
+  wrapTextLines,
 } from "./excalidraw-engine";
 
 const MAX_ELEMENTS = 200;
@@ -98,32 +101,6 @@ type Interaction =
 
 const field =
   "rounded-[6px] border border-border-primary bg-canvas px-2.5 py-1 text-xs text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-strong";
-
-function fontFamilyCss(family: WhiteboardElement["fontFamily"]): string {
-  if (family === "mono") return "var(--font-mono), ui-monospace, monospace";
-  if (family === "hand") return "'Comic Sans MS', 'Segoe Print', 'Bradley Hand', cursive, sans-serif";
-  return "var(--font-sans), Inter, sans-serif";
-}
-
-function measureTextBounds(
-  text: string,
-  fontSize: number,
-  fontFamily: WhiteboardElement["fontFamily"]
-): { w: number; h: number } {
-  const lines = (text || " ").split("\n");
-  const h = Math.max(Math.round(fontSize * 1.25), Math.round(lines.length * fontSize * 1.25));
-  if (typeof document !== "undefined") {
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.font = `${fontSize}px ${fontFamilyCss(fontFamily)}`;
-      const maxW = Math.max(...lines.map((l) => ctx.measureText(l || " ").width), 20);
-      return { w: Math.ceil(maxW + 4), h };
-    }
-  }
-  const longest = Math.max(...lines.map((l) => l.length), 1);
-  return { w: Math.max(24, Math.ceil(longest * fontSize * 0.62)), h };
-}
 
 function renderElementSvg(
   el: WhiteboardElement,
@@ -239,12 +216,13 @@ function renderElementSvg(
     );
   } else if (el.kind === "text" && !hideText) {
     const fs = el.fontSize ?? 20;
-    const lines = (el.text || "").split("\n");
+    const hasExplicitWidth = el.x2 > el.x + 12;
+    const lines = wrapTextLines(el.text || "", hasExplicitWidth ? b.w : null, fs, el.fontFamily);
     body = (
       <text
         x={el.x}
-        y={el.y}
-        dominantBaseline="hanging"
+        y={el.y + fs * 0.92}
+        dominantBaseline="alphabetic"
         fontSize={fs}
         fontFamily={fontFamilyCss(el.fontFamily)}
         fill={strokeColor}
@@ -367,6 +345,7 @@ export function WhiteboardModule({
   const [inlineEdit, setInlineEdit] = useState<{
     index: number | null;
     isShapeLabel?: boolean;
+    boxWidth?: number | null;
     wx: number;
     wy: number;
     value: string;
@@ -384,11 +363,17 @@ export function WhiteboardModule({
   const syncTextareaSize = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.width = "auto";
-    ta.style.width = `${Math.max(24, ta.scrollWidth + 6)}px`;
-    ta.style.height = `${Math.max(24, ta.scrollHeight)}px`;
-  }, []);
+    if (inlineEdit?.boxWidth && inlineEdit.boxWidth > 20) {
+      ta.style.width = `${Math.round(inlineEdit.boxWidth * view.zoom)}px`;
+      ta.style.height = "auto";
+      ta.style.height = `${Math.max(24, ta.scrollHeight)}px`;
+    } else {
+      ta.style.height = "auto";
+      ta.style.width = "auto";
+      ta.style.width = `${Math.max(32, ta.scrollWidth + 8)}px`;
+      ta.style.height = `${Math.max(24, ta.scrollHeight)}px`;
+    }
+  }, [inlineEdit?.boxWidth, view.zoom]);
 
   useEffect(() => {
     if (!inlineEdit) return;
@@ -645,7 +630,7 @@ export function WhiteboardModule({
       } else {
         const measured =
           targetEl?.kind === "text"
-            ? measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily)
+            ? measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily, inlineEdit.boxWidth)
             : null;
         const next = draft.data.elements.map((el, i) =>
           i === inlineEdit.index
@@ -662,7 +647,7 @@ export function WhiteboardModule({
         commitElements(next);
       }
     } else if (rawVal.trim() && draft.data.elements.length < MAX_ELEMENTS) {
-      const measured = measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily);
+      const measured = measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily, inlineEdit.boxWidth);
       const newEl: WhiteboardElement = {
         id: makeElementId(),
         kind: "text",
@@ -995,9 +980,11 @@ export function WhiteboardModule({
       const existingIdx = revIdx === -1 ? -1 : elements.length - 1 - revIdx;
       if (existingIdx !== -1) {
         const existing = elements[existingIdx];
+        const b = normalizeBounds(existing);
         setInlineEdit({
           index: existingIdx,
           isShapeLabel: false,
+          boxWidth: existing.x2 > existing.x + 12 ? b.w : null,
           wx: existing.x,
           wy: existing.y,
           value: existing.text || "",
@@ -1007,16 +994,9 @@ export function WhiteboardModule({
         });
         return;
       }
-      setInlineEdit({
-        index: null,
-        isShapeLabel: false,
-        wx: exactWorld.x,
-        wy: exactWorld.y,
-        value: "",
-        fontSize: style.fontSize,
-        fontFamily: style.fontFamily,
-        color: style.strokeColor,
-      });
+      // Allow click-and-drag with Text tool to create a fixed-width wrapped textbox, or single click for auto-width
+      e.currentTarget.setPointerCapture(e.pointerId);
+      interactionRef.current = { mode: "draw", startWorld: exactWorld, currentWorld: exactWorld };
       return;
     }
 
@@ -1265,6 +1245,23 @@ export function WhiteboardModule({
     }
 
     if (act.mode === "draw") {
+      if (tool === "text") {
+        const dragW = Math.abs(act.currentWorld.x - act.startWorld.x);
+        const wx = Math.min(act.startWorld.x, act.currentWorld.x);
+        const wy = Math.min(act.startWorld.y, act.currentWorld.y);
+        setInlineEdit({
+          index: null,
+          isShapeLabel: false,
+          boxWidth: dragW >= 24 ? Math.round(dragW) : null,
+          wx,
+          wy,
+          value: "",
+          fontSize: style.fontSize,
+          fontFamily: style.fontFamily,
+          color: style.strokeColor,
+        });
+        return;
+      }
       const click = Math.hypot(act.currentWorld.x - act.startWorld.x, act.currentWorld.y - act.startWorld.y) < 5;
       const newEl: WhiteboardElement = {
         id: makeElementId(),
@@ -1300,6 +1297,7 @@ export function WhiteboardModule({
       setInlineEdit({
         index: idx,
         isShapeLabel: isShape,
+        boxWidth: isShape ? Math.max(40, b.w - 16) : el.x2 > el.x + 12 ? b.w : null,
         wx: isShape ? b.x + b.w / 2 : el.x,
         wy: isShape ? b.y + b.h / 2 : el.y,
         value: el.text || "",
@@ -2029,7 +2027,20 @@ export function WhiteboardModule({
             {elements.map((el, idx) =>
               renderElementSvg(el, idx, hatchId, crossHatchId, inlineEdit?.index === idx)
             )}
-            {preview && <g opacity={0.6}>{renderElementSvg(preview, 9999, hatchId, crossHatchId)}</g>}
+            {preview && preview.kind === "text" ? (
+              <rect
+                x={Math.min(preview.x, preview.x2)}
+                y={Math.min(preview.y, preview.y2)}
+                width={Math.max(24, Math.abs(preview.x2 - preview.x))}
+                height={Math.max(28, Math.abs(preview.y2 - preview.y))}
+                fill="none"
+                stroke="#6366f1"
+                strokeWidth={1.25 / view.zoom}
+                strokeDasharray={`${4 / view.zoom} ${3 / view.zoom}`}
+              />
+            ) : (
+              preview && <g opacity={0.6}>{renderElementSvg(preview, 9999, hatchId, crossHatchId)}</g>
+            )}
 
             {/* Selection Boxes & Resize/Rotate Handles */}
             <g data-editor-overlay="1">
@@ -2091,7 +2102,7 @@ export function WhiteboardModule({
             ref={textareaRef}
             value={inlineEdit.value}
             rows={1}
-            wrap="off"
+            wrap={inlineEdit.boxWidth ? "soft" : "off"}
             onChange={(e) => {
               setInlineEdit({ ...inlineEdit, value: e.target.value });
               requestAnimationFrame(syncTextareaSize);
@@ -2116,14 +2127,16 @@ export function WhiteboardModule({
             style={{
               left: `${inlineEdit.wx * view.zoom + view.panX}px`,
               top: `${inlineEdit.wy * view.zoom + view.panY}px`,
+              width: inlineEdit.boxWidth ? `${Math.round(inlineEdit.boxWidth * view.zoom)}px` : undefined,
               transform: inlineEdit.isShapeLabel ? "translate(-50%, -50%)" : undefined,
               textAlign: inlineEdit.isShapeLabel ? "center" : "left",
               fontSize: `${inlineEdit.fontSize * view.zoom}px`,
               fontFamily: fontFamilyCss(inlineEdit.fontFamily),
               color: inlineEdit.color,
               lineHeight: 1.25,
+              whiteSpace: inlineEdit.boxWidth ? "pre-wrap" : "pre",
             }}
-            className="absolute z-30 m-0 p-0 border-0 bg-transparent outline-none resize-none overflow-hidden whitespace-pre caret-white"
+            className="absolute z-30 m-0 p-0 border border-dashed border-semantic-accent/40 bg-transparent outline-none resize-none overflow-hidden caret-white"
           />
         )}
 

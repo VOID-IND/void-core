@@ -84,6 +84,73 @@ export function makeElementId(): string {
   return `el_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function fontFamilyCss(family: WhiteboardElement["fontFamily"]): string {
+  if (family === "mono") return "var(--font-mono), ui-monospace, monospace";
+  if (family === "hand") return "'Comic Sans MS', 'Segoe Print', 'Bradley Hand', cursive, sans-serif";
+  return "var(--font-sans), Inter, sans-serif";
+}
+
+export function measureLineWidth(
+  line: string,
+  fontSize: number,
+  fontFamily: WhiteboardElement["fontFamily"]
+): number {
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.font = `${fontSize}px ${fontFamilyCss(fontFamily)}`;
+      return ctx.measureText(line || " ").width;
+    }
+  }
+  return Math.max(1, line.length) * fontSize * 0.6;
+}
+
+export function wrapTextLines(
+  text: string,
+  maxWidth: number | null,
+  fontSize: number,
+  fontFamily: WhiteboardElement["fontFamily"]
+): string[] {
+  const paragraphs = (text || "").split("\n");
+  if (!maxWidth || maxWidth <= 20) return paragraphs;
+  const out: string[] = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      out.push("");
+      continue;
+    }
+    const words = para.split(/(\s+)/);
+    let current = "";
+    for (const tok of words) {
+      const candidate = current + tok;
+      if (current && measureLineWidth(candidate, fontSize, fontFamily) > maxWidth) {
+        out.push(current.trimEnd());
+        current = tok.trimStart();
+      } else {
+        current = candidate;
+      }
+    }
+    out.push(current);
+  }
+  return out.length > 0 ? out : [""];
+}
+
+export function measureTextBounds(
+  text: string,
+  fontSize: number,
+  fontFamily: WhiteboardElement["fontFamily"],
+  fixedWidth?: number | null
+): { w: number; h: number } {
+  const lines = wrapTextLines(text || " ", fixedWidth ?? null, fontSize, fontFamily);
+  const h = Math.max(Math.round(fontSize * 1.25), Math.round(lines.length * fontSize * 1.25));
+  if (fixedWidth && fixedWidth > 20) {
+    return { w: Math.round(fixedWidth), h };
+  }
+  const maxW = Math.max(...lines.map((l) => measureLineWidth(l || " ", fontSize, fontFamily)), 20);
+  return { w: Math.max(24, Math.ceil(maxW + 6)), h };
+}
+
 export function normalizeBounds(el: WhiteboardElement): { x: number; y: number; w: number; h: number } {
   if (el.kind === "freedraw" && el.points && el.points.length > 0) {
     let minX = Infinity;
@@ -100,15 +167,18 @@ export function normalizeBounds(el: WhiteboardElement): { x: number; y: number; 
   }
   if (el.kind === "text") {
     const fs = el.fontSize ?? 20;
-    const lines = (el.text || "Text").split("\n");
-    const longest = Math.max(...lines.map((l) => l.length), 1);
-    const estW = Math.max(40, Math.round(longest * fs * 0.62));
-    const estH = Math.max(fs * 1.4, Math.round(lines.length * fs * 1.35));
+    const hasExplicitWidth = el.x2 > el.x + 12;
+    const measured = measureTextBounds(
+      el.text || " ",
+      fs,
+      el.fontFamily,
+      hasExplicitWidth ? el.x2 - el.x : null
+    );
     return {
       x: el.x,
       y: el.y,
-      w: el.x2 > el.x ? el.x2 - el.x : estW,
-      h: el.y2 > el.y ? el.y2 - el.y : estH,
+      w: hasExplicitWidth ? Math.max(24, el.x2 - el.x) : measured.w,
+      h: Math.max(measured.h, el.y2 > el.y ? el.y2 - el.y : measured.h),
     };
   }
   const x = Math.min(el.x, el.x2);
@@ -325,14 +395,34 @@ export function applyResize(
   }
 
   if (orig.kind === "text") {
-    const scale = b.h > 0 ? Math.max(0.5, (ny2 - ny1) / b.h) : 1;
+    const origFontSize = orig.fontSize ?? 20;
+    // Side handles (e / w) adjust wrap width without scaling font size
+    if (handle === "e" || handle === "w") {
+      const newW = Math.max(40, nx2 - nx1);
+      const wrapped = measureTextBounds(orig.text || " ", origFontSize, orig.fontFamily, newW);
+      return {
+        ...orig,
+        x: nx1,
+        y: b.y,
+        x2: nx1 + newW,
+        y2: b.y + wrapped.h,
+      };
+    }
+    // Corner or vertical handles scale fontSize & box proportionally
+    const rawScale = b.h > 0 ? (ny2 - ny1) / b.h : 1;
+    const scale = Math.max(0.25, Math.min(6, rawScale));
+    const nextFontSize = Math.max(10, Math.min(96, Math.round(origFontSize * scale)));
+    const newW = Math.max(24, Math.round(b.w * scale));
+    const newH = Math.max(Math.round(nextFontSize * 1.25), Math.round(b.h * scale));
+    const anchoredX = handle.includes("w") ? b.x + b.w - newW : b.x;
+    const anchoredY = handle.includes("n") ? b.y + b.h - newH : b.y;
     return {
       ...orig,
-      x: nx1,
-      y: ny1,
-      x2: nx2,
-      y2: ny2,
-      fontSize: Math.max(10, Math.min(96, Math.round((orig.fontSize ?? 20) * scale))),
+      x: anchoredX,
+      y: anchoredY,
+      x2: anchoredX + newW,
+      y2: anchoredY + newH,
+      fontSize: nextFontSize,
     };
   }
 
