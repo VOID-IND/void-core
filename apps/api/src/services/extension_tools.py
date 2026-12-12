@@ -6,16 +6,11 @@ from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.app_registry import (
-    RegistryAppArtifact,
-    RegistryAppVersion,
-    WorkspaceAppInstallation,
-    WorkspaceInstallationEvent,
-)
+from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.extension_tools import ExtensionToolInvocation
 from src.models.user import User
 from src.schemas.extension_manifest import ExtensionManifest
@@ -25,6 +20,7 @@ from src.schemas.extension_tools import (
 )
 from src.services.app_registry_service import AppRegistryService
 from src.services.authorization_service import AuthorizationService
+from src.services.extension_installations import consented_installations
 from src.services.extension_storage_service import ExtensionStorageService, StorageContext
 
 DISCOVERY_SCOPE = "tools:discover"
@@ -45,39 +41,11 @@ async def _invocation_time(db: AsyncSession) -> datetime:
     return (await db.execute(select(func.clock_timestamp()))).scalar_one()
 
 
-def _consented_installations(workspace_id: UUID, scopes: list[str]):
-    installation = WorkspaceAppInstallation
-    artifact = RegistryAppArtifact
-    release = RegistryAppVersion
-    event = WorkspaceInstallationEvent
-    return (
-        select(installation.id, installation.revision, artifact.digest, release.id, release.manifest, artifact.id)
-        .join(release, and_(release.id == installation.version_id, release.app_id == installation.app_id))
-        .join(artifact, and_(artifact.version_id == release.id, artifact.digest == installation.artifact_digest))
-        .join(event, and_(
-            event.workspace_id == installation.workspace_id,
-            event.installation_id == installation.id,
-            event.revision == installation.revision,
-            event.version_id == release.id,
-            event.artifact_digest == artifact.digest,
-        ))
-        .where(
-            installation.workspace_id == workspace_id,
-            installation.status == "active",
-            installation.approved_scopes.contains(scopes),
-            event.approved_scopes.contains(scopes),
-            event.action.in_(("install", "verify", "update", "rollback", "enable")),
-            artifact.revoked_at.is_(None),
-            release.manifest.has_key("tools"),
-        )
-    )
-
-
 async def discover_installed_tools(
     db: AsyncSession, actor: User, request: ToolDiscoveryRequest,
 ) -> InstalledToolPage:
     await AuthorizationService(db).assert_capability(actor, request.workspace_id, "ai.read")
-    query = _consented_installations(request.workspace_id, [DISCOVERY_SCOPE])
+    query = consented_installations(request.workspace_id, [DISCOVERY_SCOPE]).where(RegistryAppVersion.manifest.has_key("tools"))
     if request.before is not None:
         query = query.where(WorkspaceAppInstallation.id < request.before)
     rows = (await db.execute(query.order_by(WorkspaceAppInstallation.id.desc()).limit(request.limit + 1))).all()
@@ -122,7 +90,7 @@ async def invoke_installed_tool(
         ).on_conflict_do_nothing())
         return InvocationRejected(status_code, reason, message, retry_after)
 
-    row = (await db.execute(_consented_installations(request.workspace_id, INVOCATION_SCOPES).where(
+    row = (await db.execute(consented_installations(request.workspace_id, INVOCATION_SCOPES).where(
         WorkspaceAppInstallation.id == installation.id,
     ).with_for_update(read=True, of=RegistryAppArtifact))).one_or_none()
     if row is None:

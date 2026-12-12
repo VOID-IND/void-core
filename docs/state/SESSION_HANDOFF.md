@@ -1,5 +1,11 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Workspace knowledge providers · 2026-12-12
+
+- Declare `knowledgeProviders` and request installation consent for `knowledge:read` and `storage:read`. REST and MCP support discovery and explicit pinned searches over string titles and bodies in declared collections. MCP OAuth requires `knowledge:read`. [Provider contract](../architecture/EXTENSION_ARCHITECTURE.md#workspace-knowledge-providers)
+- All 128 API tests, six VDK tests and web type checks passed. The disposable PostgreSQL database migrated cleanly with no schema drift. Chrome verified the consent prompt at 375px, 768px and 1440px and confirmed provider discovery after installation.
+- Automatic AI context integration remains a separate slice. Keep Vercel on Hobby. Knowledge providers require no migration, hosted worker or external retrieval service.
+
 ## Workspace tool invocation · 2026-12-12
 
 - Declare `storage.count` with `tools:invoke`, `tools:discover` and `storage:read`. Read the current pins from discovery before calling the REST invocation endpoint or MCP `invoke_extension_tool`. The MCP scope is `extensions:invoke`. [Invocation contract](../architecture/EXTENSION_ARCHITECTURE.md#workspace-tool-invocation)

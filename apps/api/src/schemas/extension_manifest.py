@@ -36,8 +36,11 @@ def _database_text(value: str) -> str:
 Title = Annotated[
     str, StringConstraints(min_length=1, max_length=80, pattern=r"\S"), AfterValidator(_database_text)
 ]
-Scope = Literal["workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke"]
-MAX_SCOPES = 6
+Scope = Literal[
+    "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke",
+    "knowledge:read",
+]
+MAX_SCOPES = 7
 Description = Annotated[
     str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
 ]
@@ -93,6 +96,12 @@ class ToolContribution(ManifestModel):
         return document
 
 
+class KnowledgeProvider(ManifestModel):
+    id: Slug
+    title: Title
+    collection: Slug
+
+
 class Permissions(ManifestModel):
     scopes: Annotated[list[Scope], Field(max_length=MAX_SCOPES, json_schema_extra={"uniqueItems": True})]
 
@@ -134,13 +143,15 @@ class ExtensionManifest(ManifestModel):
     platformApi: PlatformCompatibility
     modules: Annotated[list[Contribution], Field(max_length=16)]
     tools: Annotated[list[ToolContribution], Field(max_length=16)] = Field(default_factory=list)
+    knowledgeProviders: Annotated[list[KnowledgeProvider], Field(max_length=16)] = Field(default_factory=list)
     permissions: Permissions
     runtime: Runtime
     storage: Storage
 
     def canonical_document(self) -> dict:
-        """Preserve the original v1 digest for releases that declare no tools."""
-        return self.model_dump(mode="json", exclude_none=True, exclude=None if self.tools else {"tools"})
+        """Keep omitted optional declarations out of immutable v1 digests."""
+        exclude = {key for key in ("tools", "knowledgeProviders") if not getattr(self, key)}
+        return self.model_dump(mode="json", exclude_none=True, exclude=exclude)
 
     @field_validator("manifestVersion", mode="before")
     @classmethod
@@ -164,16 +175,23 @@ class ExtensionManifest(ManifestModel):
             raise ValueError("application name in the ID must be at most 40 characters")
         _unique([module.id for module in self.modules], "module IDs")
         _unique([tool.id for tool in self.tools], "tool IDs")
-        if not self.modules and not self.tools:
-            raise ValueError("a release requires a module or tool")
+        _unique([provider.id for provider in self.knowledgeProviders], "knowledge provider IDs")
+        if not self.modules and not self.tools and not self.knowledgeProviders:
+            raise ValueError("a release requires a module, tool or knowledge provider")
         scopes = self.permissions.scopes
+        names = {collection.name for collection in self.storage.collections}
+        if bool(self.knowledgeProviders) != ("knowledge:read" in scopes):
+            raise ValueError("knowledge providers and knowledge:read must be used together")
+        if self.knowledgeProviders and (
+            "storage:read" not in scopes or any(provider.collection not in names for provider in self.knowledgeProviders)
+        ):
+            raise ValueError("knowledge providers require storage:read and a declared collection")
         if bool(self.tools) != ("tools:discover" in scopes):
             raise ValueError("tool declarations and tools:discover must be used together")
         operations = [tool.operation for tool in self.tools if tool.operation is not None]
         if bool(operations) != ("tools:invoke" in scopes):
             raise ValueError("tool operations and tools:invoke must be used together")
         if operations:
-            names = {collection.name for collection in self.storage.collections}
             if "storage:read" not in scopes or any(operation.collection not in names for operation in operations):
                 raise ValueError("storage.count requires storage:read and a declared collection")
         if any(module.type == "project.tab" for module in self.modules) and "projects:read" not in scopes:

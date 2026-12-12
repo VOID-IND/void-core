@@ -11,6 +11,9 @@ from src.models.user import User
 from src.schemas.common import ResponseEnvelope
 from src.schemas.declarative_host import BoardNote, HostedModulePage
 from src.schemas.extension_manifest import Slug
+from src.schemas.extension_knowledge import (
+    KnowledgeDiscoveryRequest, KnowledgeProviderPage, KnowledgeSearchPage, KnowledgeSearchRequest, KnowledgeSearchTarget,
+)
 from src.schemas.extension_storage import StorageRecordPage, StorageRecordResponse
 from src.schemas.extension_tools import (
     DEFAULT_TOOL_PAGE_SIZE, InstalledToolPage, ToolDiscoveryRequest, ToolInvocationAuditPage, ToolInvocationRequest,
@@ -18,6 +21,7 @@ from src.schemas.extension_tools import (
 )
 from src.services.declarative_host import DeclarativeHost, ResolvedBoard
 from src.services.extension_storage_schema import canonical_json
+from src.services.extension_knowledge import discover_knowledge, search_knowledge
 from src.services.extension_storage_service import ExtensionStorageService
 from src.services.extension_tools import InvocationRejected, discover_installed_tools, invoke_installed_tool, list_tool_invocations
 
@@ -92,6 +96,28 @@ async def invocation_audit(
     workspace_id: UUID, actor: Actor, db: DB, before: UUID | None = None, limit: Limit = 25,
 ):
     return ResponseEnvelope(data=await list_tool_invocations(db, actor, workspace_id, before, limit))
+
+
+@router.get("/workspaces/{workspace_id}/knowledge-providers", response_model=ResponseEnvelope[KnowledgeProviderPage])
+async def knowledge_providers(
+    workspace_id: UUID, actor: Actor, db: DB, before: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=20)] = 20,
+):
+    request = KnowledgeDiscoveryRequest(workspace_id=workspace_id, before=before, limit=limit)
+    return ResponseEnvelope(data=await discover_knowledge(db, actor, request))
+
+
+@router.post(
+    "/workspaces/{workspace_id}/knowledge-providers/{installation_id}/{provider_id}/search",
+    response_model=ResponseEnvelope[KnowledgeSearchPage],
+)
+async def search_provider(
+    workspace_id: UUID, installation_id: UUID, provider_id: Slug, payload: KnowledgeSearchTarget, actor: Actor, db: DB,
+):
+    request = KnowledgeSearchRequest(
+        workspace_id=workspace_id, installation_id=installation_id, provider_id=provider_id, **payload.model_dump(),
+    )
+    return ResponseEnvelope(data=await search_knowledge(db, actor, request))
 
 
 @router.get(NOTES, response_model=ResponseEnvelope[StorageRecordPage])

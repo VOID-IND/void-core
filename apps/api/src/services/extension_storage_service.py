@@ -6,7 +6,7 @@ import re
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
@@ -233,6 +233,24 @@ class ExtensionStorageService:
             self._record_query(context).with_only_columns(func.count(ExtensionRecord.id))
             .where(ExtensionRecord.collection_id == collection.id)
         ) or 0
+
+    async def search_knowledge(self, context: StorageContext, name: str, query: str, after: UUID | None, limit: int):
+        collection = await self._collection(context, name)
+        if collection is None:
+            return [], None
+        title = func.left(ExtensionRecord.data["title"].astext, 160)
+        body = func.left(ExtensionRecord.data["body"].astext, 2000)
+        literal = func.lower(query)
+        stmt = self._record_query(context).with_only_columns(ExtensionRecord.id, ExtensionRecord.updated_at, title, body).where(
+            ExtensionRecord.collection_id == collection.id,
+            func.jsonb_typeof(ExtensionRecord.data["title"]) == "string",
+            func.jsonb_typeof(ExtensionRecord.data["body"]) == "string",
+            or_(func.strpos(func.lower(title), literal) > 0, func.strpos(func.lower(body), literal) > 0),
+        )
+        if after is not None:
+            stmt = stmt.where(ExtensionRecord.id > after)
+        rows = (await self.db.execute(stmt.order_by(ExtensionRecord.id).limit(limit + 1))).all()
+        return rows[:limit], rows[limit - 1][0] if len(rows) > limit else None
 
     async def save(
         self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None

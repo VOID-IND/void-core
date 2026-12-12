@@ -11,9 +11,10 @@
 | `publisher`, `namespace` | Independent publisher identifier and namespace. Repository URL and display name can change without changing application identity. `void`, `void-core`, `system` and `internal` are reserved namespaces. |
 | `name`, `description`, `version` | Distribution metadata and independent release version. Versions are numeric `major.minor.patch` with up to nine digits per component. |
 | `platformApi` | Inclusive `minimum` and exclusive `maximumExclusive`. The validator compares both numerically with an explicit host version. |
-| `modules` | Up to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. A manifest must declare at least one module or tool. |
+| `modules` | Up to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. A manifest must declare at least one module, tool or knowledge provider. |
 | `tools` | Optional list of up to 16 unique tool IDs, titles and descriptions with an optional read-only operation. Tool declarations require `tools:discover` consent. |
-| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write`, `tools:discover` and `tools:invoke`. Project tabs require `projects:read`. |
+| `knowledgeProviders` | Optional list of up to 16 providers with unique IDs, titles and a declared storage collection. Requires `knowledge:read` and `storage:read` consent. |
+| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write`, `tools:discover`, `tools:invoke` and `knowledge:read`. Project tabs require `projects:read`. |
 | `storage.collections` | Up to 16 unique collection names. Each declares a versioned schema file under `schemas/`. Collection declarations and storage scopes appear together. |
 | `runtime.type` | The initial type is `declarative`. |
 
@@ -40,6 +41,16 @@ Declare `"operation":{"type":"storage.count","collection":"notes"}` on a tool to
 POST `/api/v1/extension-host/workspaces/{workspace_id}/tools/{installation_id}/{tool_id}/invoke` with `installation_revision` and `artifact_digest` from discovery. The API checks workspace `ai.read`, installation consent, the matching event and the unrevoked artifact on every invocation. Stale pins return HTTP 409 and a depleted budget returns HTTP 429 with `Retry-After`. The UTC-minute budgets are 10 calls per actor per installation and 60 calls per installation across actors.
 
 The Core MCP command `invoke_extension_tool` takes the same pins and IDs. MCP OAuth requires `extensions:invoke` and honors the workspace pin. Workspace managers can read the cursor-paginated audit at GET `/api/v1/extension-host/workspaces/{workspace_id}/tool-invocations`. [Invocation ADR](../decisions/0022-workspace-tool-invocation.md)
+
+## Workspace knowledge providers
+
+Declare a provider in `knowledgeProviders` with `id`, `title` and `collection`. Include the collection's existing storage schema in the artifact and request `knowledge:read` and `storage:read`. Authors should use string `title` and `body` properties on records they want to expose. The provider searches the collection's direct installation partition.
+
+GET `/api/v1/extension-host/workspaces/{workspace_id}/knowledge-providers` lists providers behind workspace `ai.read`, current consent and artifact verification. Use `before` and `limit` to page by installation, up to 20 installations per page. Each provider includes the app ID, release ID, installation ID and revision, and artifact SHA-256.
+
+POST `/api/v1/extension-host/workspaces/{workspace_id}/knowledge-providers/{installation_id}/{provider_id}/search` with `installation_revision`, `artifact_digest` and `query`. Each call rechecks authorization, consent and revocation. Rediscover after a 409 stale pin. The query is a case-insensitive literal substring of 2–120 characters. The host searches and returns up to 160 characters of the title and 2,000 of the body. Use `after` with the returned `next_cursor` to page through matches. The default page size is five and the maximum is ten. Each page includes provider provenance, with a record ID and update timestamp per hit.
+
+MCP exposes `discover_extension_knowledge` and `search_extension_knowledge`. OAuth clients need `knowledge:read` and remain bound to any workspace pin. Publisher-supplied text is wrapped as untrusted data. This contract supports explicit retrieval. [Knowledge provider ADR](../decisions/0023-workspace-extension-knowledge.md)
 
 ## Private registry preview
 

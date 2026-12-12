@@ -71,6 +71,37 @@
       "title": "Contribution",
       "type": "object"
     },
+    "KnowledgeProvider": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Title",
+          "type": "string"
+        },
+        "collection": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Collection",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "collection"
+      ],
+      "title": "KnowledgeProvider",
+      "type": "object"
+    },
     "Permissions": {
       "additionalProperties": false,
       "properties": {
@@ -82,11 +113,12 @@
               "storage:read",
               "storage:write",
               "tools:discover",
-              "tools:invoke"
+              "tools:invoke",
+              "knowledge:read"
             ],
             "type": "string"
           },
-          "maxItems": 6,
+          "maxItems": 7,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true
@@ -279,6 +311,14 @@
       },
       "maxItems": 16,
       "title": "Tools",
+      "type": "array"
+    },
+    "knowledgeProviders": {
+      "items": {
+        "$ref": "#/$defs/KnowledgeProvider"
+      },
+      "maxItems": 16,
+      "title": "Knowledgeproviders",
       "type": "array"
     },
     "permissions": {

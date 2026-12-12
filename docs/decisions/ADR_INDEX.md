@@ -26,3 +26,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0020](0020-hosted-extension-platform.md) | Hosted Extension Platform | `Accepted` | 2026-12-12 | Explicit HTTPS deployment gates and a companion Vercel daemon for the PostgreSQL build queue. |
 | [ADR-0021](0021-workspace-tool-discovery.md) | Workspace Tool Discovery | `Accepted` | 2026-12-12 | Read-only metadata from active, consented installations and pinned artifacts. |
 | [ADR-0022](0022-workspace-tool-invocation.md) | Workspace Tool Invocation | `Accepted` | 2026-12-12 | Pinned read-only storage count, transactional limits and workspace audit. |
+| [ADR-0023](0023-workspace-extension-knowledge.md) | Workspace Extension Knowledge | `Accepted` | 2026-12-12 | Consented retrieval from declared installation collections with explicit provenance. |

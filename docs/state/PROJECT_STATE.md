@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Workspace knowledge providers · 2026-12-12
+
+- Manifest v1 supports read-only knowledge providers over declared extension storage collections. REST and MCP check workspace authorization, current installation consent and the verified artifact, and return provenance with bounded excerpts. This uses the existing PostgreSQL schema. [Knowledge provider ADR](../decisions/0023-workspace-extension-knowledge.md)
+
 ## Workspace tool invocation · 2026-12-12
 
 - Migration `0023_tool_invocations` adds audit and quota accounting for pinned, consented application tool calls. The initial `storage.count` operation stays in the current workspace and installation. REST and MCP share the same authorization, limits and provenance. [Invocation ADR](../decisions/0022-workspace-tool-invocation.md)

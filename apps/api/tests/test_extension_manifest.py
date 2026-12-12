@@ -38,6 +38,25 @@ def test_manifest_without_tools_preserves_its_canonical_document(document):
     original = validate_extension_manifest(document, platform_api_version="1.0.0")
     assert original.canonical_document() == document
     assert validate_extension_manifest({**document, "tools": []}, platform_api_version="1.0.0").canonical_document() == document
+    assert validate_extension_manifest(
+        {**document, "knowledgeProviders": []}, platform_api_version="1.0.0",
+    ).canonical_document() == document
+
+
+def test_knowledge_provider_requires_consent_and_its_declared_collection(document):
+    provider = {"id": "notes", "title": "Workspace notes", "collection": "notes"}
+    document["modules"] = []
+    document["knowledgeProviders"] = [provider]
+    with pytest.raises(ValidationError, match="knowledge:read"):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+    document["permissions"]["scopes"] = ["knowledge:read", "storage:read"]
+    collection = document["storage"]["collections"][0]["name"]
+    provider["collection"] = "unrelated"
+    with pytest.raises(ValidationError, match="a declared collection"):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+    provider["collection"] = collection
+    parsed = validate_extension_manifest(document, platform_api_version="1.0.0")
+    assert parsed.canonical_document() == document
 
 
 def test_tool_metadata_requires_explicit_scope_and_unique_ids(document):

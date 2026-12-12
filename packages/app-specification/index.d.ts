@@ -4,7 +4,8 @@ export type ExtensionScopeV1 =
   | "storage:read"
   | "storage:write"
   | "tools:discover"
-  | "tools:invoke";
+  | "tools:invoke"
+  | "knowledge:read";
 
 export type ExtensionModuleTypeV1 = "workspace.page" | "project.tab";
 
@@ -28,6 +29,12 @@ export interface ExtensionToolV1 {
   operation?: { type: "storage.count"; collection: string } | null;
 }
 
+export interface ExtensionKnowledgeProviderV1 {
+  id: string;
+  title: string;
+  collection: string;
+}
+
 export interface ExtensionManifestV1 {
   manifestVersion: 1;
   id: string;
@@ -42,6 +49,7 @@ export interface ExtensionManifestV1 {
   };
   modules: ExtensionModuleV1[];
   tools?: ExtensionToolV1[];
+  knowledgeProviders?: ExtensionKnowledgeProviderV1[];
   permissions: {
     scopes: ExtensionScopeV1[];
   };
