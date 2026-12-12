@@ -1400,13 +1400,13 @@ export function WhiteboardModule({
 
   const exportJson = () => {
     if (!draft) return;
-    const blob = new Blob([JSON.stringify({ type: "excalidraw", version: 2, ...draft.data }, null, 2)], {
+    const blob = new Blob([JSON.stringify({ type: "orbit.canvas", version: 2, ...draft.data }, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(draft.data.title || "whiteboard").replace(/\s+/g, "-").toLowerCase()}.excalidraw`;
+    a.download = `${(draft.data.title || "whiteboard").replace(/\s+/g, "-").toLowerCase()}.orbitcanvas.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1591,7 +1591,7 @@ export function WhiteboardModule({
           <button
             type="button"
             onClick={exportJson}
-            title="Export .excalidraw JSON"
+            title="Export .orbitcanvas.json"
             className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-[6px] border border-border-primary bg-surface-secondary text-[11px] font-mono text-text-secondary hover:text-text-primary"
           >
             <span>JSON</span>
