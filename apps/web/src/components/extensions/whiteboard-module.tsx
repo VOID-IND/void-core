@@ -354,6 +354,7 @@ export function WhiteboardModule({
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
+  const [zoomInput, setZoomInput] = useState<string | null>(null);
 
   // Selection, History, Clipboard, Inline Text
   const [selected, setSelected] = useState<number[]>([]);
@@ -2137,14 +2138,61 @@ export function WhiteboardModule({
             >
               <ZoomOut className="size-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setView({ panX: 0, panY: 0, zoom: 1 })}
-              title="Reset zoom & pan (100%)"
-              className="px-2 py-1 text-[11px] font-mono tabular-nums text-text-primary hover:bg-surface-hover rounded"
-            >
-              {Math.round(view.zoom * 100)}%
-            </button>
+            {zoomInput !== null ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number.parseFloat(zoomInput.replace("%", "").trim());
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    const rect = svgRef.current?.getBoundingClientRect();
+                    zoomAtPoint(
+                      parsed / 100,
+                      rect ? rect.left + rect.width / 2 : undefined,
+                      rect ? rect.top + rect.height / 2 : undefined
+                    );
+                  }
+                  setZoomInput(null);
+                }}
+                className="flex items-center px-1"
+              >
+                <input
+                  autoFocus
+                  aria-label="Custom zoom percentage"
+                  value={zoomInput}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setZoomInput(e.target.value)}
+                  onBlur={() => {
+                    const parsed = Number.parseFloat(zoomInput.replace("%", "").trim());
+                    if (Number.isFinite(parsed) && parsed > 0) {
+                      const rect = svgRef.current?.getBoundingClientRect();
+                      zoomAtPoint(
+                        parsed / 100,
+                        rect ? rect.left + rect.width / 2 : undefined,
+                        rect ? rect.top + rect.height / 2 : undefined
+                      );
+                    }
+                    setZoomInput(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setZoomInput(null);
+                    }
+                  }}
+                  className="w-12 rounded bg-canvas border border-border-strong px-1 py-0.5 text-center text-[11px] font-mono tabular-nums text-text-primary outline-none"
+                />
+                <span className="ml-0.5 text-[10px] font-mono text-text-muted">%</span>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setZoomInput(String(Math.round(view.zoom * 100)))}
+                title="Click to enter custom zoom percentage (15%–400%)"
+                className="px-2 py-1 text-[11px] font-mono tabular-nums text-text-primary hover:bg-surface-hover rounded"
+              >
+                {Math.round(view.zoom * 100)}%
+              </button>
+            )}
             <button
               type="button"
               aria-label="Zoom in"
@@ -2152,6 +2200,14 @@ export function WhiteboardModule({
               className="p-1.5 text-text-secondary hover:text-text-primary"
             >
               <ZoomIn className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setView({ panX: 0, panY: 0, zoom: 1 })}
+              title="Reset zoom & pan (100%)"
+              className="px-1.5 py-1 text-[10px] font-mono text-text-secondary hover:text-text-primary border-l border-border-subtle"
+            >
+              1:1
             </button>
             <button
               type="button"
