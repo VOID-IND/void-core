@@ -38,6 +38,7 @@ import {
   Type,
   Undo2,
   Unlock,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -333,6 +334,7 @@ export function WhiteboardModule({
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [zoomInput, setZoomInput] = useState<string | null>(null);
+  const [inspectorDismissed, setInspectorDismissed] = useState(false);
 
   // Selection, History, Clipboard, Inline Text
   const [selected, setSelected] = useState<number[]>([]);
@@ -1042,6 +1044,7 @@ export function WhiteboardModule({
           nextSel = [hitIdx];
         }
         setSelected(nextSel);
+        setInspectorDismissed(false);
         if (!elements[hitIdx].locked) {
           e.currentTarget.setPointerCapture(e.pointerId);
           interactionRef.current = {
@@ -1054,8 +1057,11 @@ export function WhiteboardModule({
         return;
       }
 
-      // 3. Empty space => Marquee select
-      if (!e.shiftKey) setSelected([]);
+      // 3. Empty space => Deselect, close properties box, and start Marquee select
+      if (!e.shiftKey) {
+        setSelected([]);
+        setInspectorDismissed(true);
+      }
       e.currentTarget.setPointerCapture(e.pointerId);
       interactionRef.current = { mode: "marquee", startWorld: exactWorld, currentWorld: exactWorld };
       return;
@@ -1123,6 +1129,7 @@ export function WhiteboardModule({
       setMarqueeBox(box);
       const hits = elements.map((el, i) => (elementInMarquee(el, box) ? i : -1)).filter((i) => i !== -1);
       setSelected(hits);
+      if (hits.length > 0) setInspectorDismissed(false);
       return;
     }
 
@@ -1384,7 +1391,9 @@ export function WhiteboardModule({
       : style;
 
   const showInspector =
-    canWrite && (selected.length > 0 || (tool !== "select" && tool !== "hand" && tool !== "eraser"));
+    canWrite &&
+    !inspectorDismissed &&
+    (selected.length > 0 || (tool !== "select" && tool !== "hand" && tool !== "eraser"));
 
   // List view when no board is open
   if (!draft) {
@@ -1460,14 +1469,14 @@ export function WhiteboardModule({
       }
     >
       {/* Top Document Bar */}
-      <div className="flex h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-primary bg-surface-primary px-3 z-20">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-primary bg-surface-primary px-2 py-1.5 sm:px-3 z-20">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <label className="flex items-center gap-2 text-xs text-text-secondary">
             <span className="sr-only">Whiteboard title</span>
             <input
               aria-label="Whiteboard title"
               placeholder="Untitled whiteboard"
-              className={`${field} w-44 sm:w-60 font-medium`}
+              className={`${field} w-32 sm:w-56 font-medium`}
               maxLength={100}
               disabled={busy}
               readOnly={!module.can_write}
@@ -1573,25 +1582,25 @@ export function WhiteboardModule({
 
       {/* Main Canvas Area */}
       <div ref={canvasAreaRef} className="relative flex-1 min-h-0 overflow-hidden bg-canvas touch-none">
-        {/* Floating Top-Center Excalidraw Toolbar */}
+        {/* Floating Excalidraw Toolbar (Bottom slider on mobile, Top-Center on desktop) */}
         {module.can_write && (
           <div
             role="group"
             aria-label="Drawing tools"
-            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 rounded-[10px] border border-border-primary bg-surface-primary/95 backdrop-blur-md p-1 shadow-elevation-modal max-w-[calc(100%-1.5rem)] overflow-x-auto"
+            className="absolute bottom-2 left-2 right-2 md:bottom-auto md:top-3 md:left-1/2 md:right-auto md:-translate-x-1/2 z-20 flex items-center gap-0.5 rounded-[10px] border border-border-primary bg-surface-primary/95 backdrop-blur-md p-1 shadow-elevation-modal max-w-full md:max-w-[calc(100%-1.5rem)] overflow-x-auto snap-x touch-pan-x"
           >
             <button
               type="button"
               onClick={() => setToolLocked((v) => !v)}
               title="Keep selected tool active (Q)"
               aria-pressed={toolLocked}
-              className={`p-1.5 rounded-[6px] transition-colors ${
+              className={`shrink-0 snap-start p-1.5 rounded-[6px] transition-colors ${
                 toolLocked ? "bg-surface-hover text-text-primary" : "text-text-muted hover:text-text-primary"
               }`}
             >
               {toolLocked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
             </button>
-            <div className="h-4 w-[1px] bg-border-subtle mx-0.5" />
+            <div className="h-4 w-[1px] shrink-0 bg-border-subtle mx-0.5" />
             {TOOLS.map(({ kind, label, keyHint, icon: Icon }) => {
               const active = tool === kind;
               return (
@@ -1602,8 +1611,11 @@ export function WhiteboardModule({
                   aria-pressed={active}
                   title={`${label} (${keyHint})`}
                   disabled={busy}
-                  onClick={() => setTool(kind)}
-                  className={`relative flex items-center justify-center p-2 rounded-[6px] transition-colors ${
+                  onClick={() => {
+                    setTool(kind);
+                    setInspectorDismissed(false);
+                  }}
+                  className={`relative shrink-0 snap-start flex items-center justify-center p-2 rounded-[6px] transition-colors ${
                     active
                       ? "bg-text-primary text-canvas"
                       : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
@@ -1612,7 +1624,7 @@ export function WhiteboardModule({
                   <Icon className="size-4" />
                   <span className="sr-only">{label}</span>
                   <span
-                    className={`absolute bottom-0.5 right-1 text-[8px] font-mono leading-none ${
+                    className={`hidden md:inline absolute bottom-0.5 right-1 text-[8px] font-mono leading-none ${
                       active ? "text-canvas/70" : "text-text-muted"
                     }`}
                   >
@@ -1621,7 +1633,7 @@ export function WhiteboardModule({
                 </button>
               );
             })}
-            <div className="h-4 w-[1px] bg-border-subtle mx-0.5" />
+            <div className="hidden md:block h-4 w-[1px] shrink-0 bg-border-subtle mx-0.5" />
             <Button
               size="sm"
               variant="ghost"
@@ -1647,7 +1659,7 @@ export function WhiteboardModule({
                   },
                 ]);
               }}
-              className="text-[11px] h-7 px-2 whitespace-nowrap"
+              className="hidden md:inline-flex text-[11px] h-7 px-2 whitespace-nowrap"
             >
               Place at center
             </Button>
@@ -1656,7 +1668,7 @@ export function WhiteboardModule({
               variant="ghost"
               disabled={!canWrite || elements.length === 0}
               onClick={() => commitElements(elements.slice(0, -1))}
-              className="text-[11px] h-7 px-2 whitespace-nowrap"
+              className="hidden md:inline-flex text-[11px] h-7 px-2 whitespace-nowrap"
             >
               Remove last
             </Button>
@@ -1665,7 +1677,7 @@ export function WhiteboardModule({
 
         {/* Optional Quick Text Input for keyboard/smoke test parity */}
         {module.can_write && tool === "text" && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-[8px] border border-border-primary bg-surface-primary/95 px-2.5 py-1.5 shadow-lg">
+          <div className="absolute top-2 md:top-16 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-[8px] border border-border-primary bg-surface-primary/95 px-2.5 py-1.5 shadow-lg">
             <label className="flex items-center gap-2 text-[11px] text-text-secondary">
               <span>Text to place</span>
               <input
@@ -1679,12 +1691,23 @@ export function WhiteboardModule({
           </div>
         )}
 
-        {/* Floating Left Properties / Inspector Panel */}
+        {/* Floating Properties / Inspector Panel */}
         {showInspector && (
           <aside
             aria-label="Element properties"
-            className="absolute top-16 left-3 z-20 w-52 max-h-[calc(100%-5.5rem)] overflow-y-auto rounded-[10px] border border-border-primary bg-surface-primary/95 backdrop-blur-md p-3 space-y-3 shadow-elevation-modal text-xs"
+            className="absolute top-2 left-2 right-2 max-h-[44vh] md:top-16 md:left-3 md:right-auto md:w-52 md:max-h-[calc(100%-5.5rem)] z-20 overflow-y-auto rounded-[10px] border border-border-primary bg-surface-primary/95 backdrop-blur-md p-3 space-y-3 shadow-elevation-modal text-xs"
           >
+            <div className="flex items-center justify-between border-b border-border-subtle pb-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary">Properties</span>
+              <button
+                type="button"
+                aria-label="Close properties"
+                onClick={() => setInspectorDismissed(true)}
+                className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-hover"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
             {/* Stroke Color */}
             <div className="space-y-1.5">
               <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">Stroke</div>
@@ -2141,7 +2164,7 @@ export function WhiteboardModule({
         )}
 
         {/* Bottom-Left Zoom, Undo/Redo & Element Counter HUD */}
-        <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5">
+        <div className="absolute bottom-16 left-2 md:bottom-3 md:left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-1rem)]">
           <div className="flex items-center rounded-[8px] border border-border-primary bg-surface-primary/95 p-0.5 shadow-lg">
             <button
               type="button"
@@ -2270,7 +2293,7 @@ export function WhiteboardModule({
             </div>
           )}
 
-          <div className="rounded-[8px] border border-border-primary bg-surface-primary/95 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-text-muted shadow-lg">
+          <div className="hidden sm:block rounded-[8px] border border-border-primary bg-surface-primary/95 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-text-muted shadow-lg">
             {elements.length} / {MAX_ELEMENTS} elements
           </div>
         </div>
