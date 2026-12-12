@@ -671,6 +671,8 @@ export function WhiteboardModule({
         setTool("select");
         setSelected([nextIdx]);
       }
+    } else if (!toolLocked) {
+      setTool("select");
     }
     setInlineEdit(null);
   };
@@ -973,8 +975,13 @@ export function WhiteboardModule({
           fontFamily: style.fontFamily,
           opacity: style.opacity,
         };
+        const nextIdx = elements.length;
         commitElements([...elements, el]);
         setTextInput("");
+        if (!toolLocked) {
+          setTool("select");
+          setSelected([nextIdx]);
+        }
         return;
       }
       // If clicking directly on an existing text element, edit it in-place like Excalidraw
@@ -1272,7 +1279,12 @@ export function WhiteboardModule({
         points: act.points,
         ...style,
       };
+      const idx = elements.length;
       commitElements([...elements, newEl]);
+      if (!toolLocked) {
+        setTool("select");
+        setSelected([idx]);
+      }
       return;
     }
 
@@ -1670,6 +1682,7 @@ export function WhiteboardModule({
                     : (tool as WhiteboardElement["kind"]);
                 const cx = Math.round((420 - view.panX) / view.zoom + (elements.length % 5) * 16);
                 const cy = Math.round((245 - view.panY) / view.zoom + (elements.length % 5) * 16);
+                const nextIdx = elements.length;
                 commitElements([
                   ...elements,
                   {
@@ -1683,6 +1696,10 @@ export function WhiteboardModule({
                     ...style,
                   },
                 ]);
+                if (!toolLocked) {
+                  setTool("select");
+                  setSelected([nextIdx]);
+                }
               }}
               className="hidden md:inline-flex text-[11px] h-7 px-2 whitespace-nowrap"
             >
