@@ -2,7 +2,6 @@
 
 import {
   PointerEvent as ReactPointerEvent,
-  WheelEvent as ReactWheelEvent,
   useCallback,
   useEffect,
   useId,
@@ -376,6 +375,7 @@ export function WhiteboardModule({
   } | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const canvasAreaRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const textOpenedAtRef = useRef<number>(0);
   const interactionRef = useRef<Interaction | null>(null);
@@ -705,6 +705,18 @@ export function WhiteboardModule({
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "_" || e.key === "0")) {
+        e.preventDefault();
+        if (e.key === "0") {
+          setView((v) => ({ ...v, zoom: 1 }));
+        } else if (e.key === "-" || e.key === "_") {
+          zoomAtPoint(view.zoom * 0.85);
+        } else {
+          zoomAtPoint(view.zoom * 1.15);
+        }
+        return;
+      }
+
       if (inInput) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
@@ -873,15 +885,54 @@ export function WhiteboardModule({
     });
   };
 
-  const handleWheel = (e: ReactWheelEvent<SVGSVGElement>) => {
-    if (e.ctrlKey || e.metaKey) {
+  // Non-passive wheel & Safari gesture listeners so pinch/Ctrl+wheel ONLY zooms the canvas, never the page
+  useEffect(() => {
+    const area = canvasAreaRef.current;
+    if (!draft || !area) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Allow normal vertical scrolling inside the left properties inspector
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("aside[aria-label='Element properties']") && !e.ctrlKey && !e.metaKey) {
+        return;
+      }
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.1 : 0.9;
-      zoomAtPoint(view.zoom * factor, e.clientX, e.clientY);
-    } else {
-      setView((v) => ({ ...v, panX: v.panX - e.deltaX, panY: v.panY - e.deltaY }));
-    }
-  };
+      if (e.ctrlKey || e.metaKey) {
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        const rect = svgRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        setView((v) => {
+          const nextZoom = Math.max(0.15, Math.min(4, v.zoom * factor));
+          const wx = (sx - v.panX) / v.zoom;
+          const wy = (sy - v.panY) / v.zoom;
+          return {
+            zoom: nextZoom,
+            panX: sx - wx * nextZoom,
+            panY: sy - wy * nextZoom,
+          };
+        });
+      } else {
+        setView((v) => ({ ...v, panX: v.panX - e.deltaX, panY: v.panY - e.deltaY }));
+      }
+    };
+
+    const preventGesture = (e: Event) => {
+      e.preventDefault();
+    };
+
+    area.addEventListener("wheel", onWheel, { passive: false });
+    area.addEventListener("gesturestart", preventGesture, { passive: false });
+    area.addEventListener("gesturechange", preventGesture, { passive: false });
+    area.addEventListener("gestureend", preventGesture, { passive: false });
+    return () => {
+      area.removeEventListener("wheel", onWheel);
+      area.removeEventListener("gesturestart", preventGesture);
+      area.removeEventListener("gesturechange", preventGesture);
+      area.removeEventListener("gestureend", preventGesture);
+    };
+  }, [draft]);
 
   const handlePointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (!draft) return;
@@ -1451,14 +1502,17 @@ export function WhiteboardModule({
           <button
             type="button"
             onClick={() => setShowGrid((g) => !g)}
-            title="Toggle grid (G)"
-            className={`p-1.5 rounded-[6px] border text-xs transition-colors ${
+            aria-pressed={showGrid}
+            aria-label="Toggle grid"
+            title="Toggle background dotted grid (G)"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[11px] font-mono transition-colors ${
               showGrid
                 ? "border-border-strong bg-surface-hover text-text-primary"
-                : "border-transparent text-text-muted hover:text-text-primary"
+                : "border-border-primary bg-surface-secondary text-text-muted hover:text-text-primary"
             }`}
           >
             <Grid3X3 className="size-3.5" />
+            <span className="hidden sm:inline">Grid</span>
           </button>
           <button
             type="button"
@@ -1519,7 +1573,7 @@ export function WhiteboardModule({
       </div>
 
       {/* Main Canvas Area */}
-      <div className="relative flex-1 min-h-0 overflow-hidden bg-canvas">
+      <div ref={canvasAreaRef} className="relative flex-1 min-h-0 overflow-hidden bg-canvas touch-none">
         {/* Floating Top-Center Excalidraw Toolbar */}
         {module.can_write && (
           <div
@@ -1939,7 +1993,6 @@ export function WhiteboardModule({
           ref={svgRef}
           role="img"
           aria-label="Whiteboard drawing"
-          onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
