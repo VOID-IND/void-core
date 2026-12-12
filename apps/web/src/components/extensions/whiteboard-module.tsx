@@ -106,11 +106,32 @@ function fontFamilyCss(family: WhiteboardElement["fontFamily"]): string {
   return "var(--font-sans), Inter, sans-serif";
 }
 
+function measureTextBounds(
+  text: string,
+  fontSize: number,
+  fontFamily: WhiteboardElement["fontFamily"]
+): { w: number; h: number } {
+  const lines = (text || " ").split("\n");
+  const h = Math.max(Math.round(fontSize * 1.25), Math.round(lines.length * fontSize * 1.25));
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.font = `${fontSize}px ${fontFamilyCss(fontFamily)}`;
+      const maxW = Math.max(...lines.map((l) => ctx.measureText(l || " ").width), 20);
+      return { w: Math.ceil(maxW + 4), h };
+    }
+  }
+  const longest = Math.max(...lines.map((l) => l.length), 1);
+  return { w: Math.max(24, Math.ceil(longest * fontSize * 0.62)), h };
+}
+
 function renderElementSvg(
   el: WhiteboardElement,
   idx: number,
   hatchId: string,
-  crossHatchId: string
+  crossHatchId: string,
+  hideText = false
 ) {
   const strokeColor = el.strokeColor || "#f4f4f5";
   const bg = el.backgroundColor || "transparent";
@@ -217,7 +238,7 @@ function renderElementSvg(
         fill="none"
       />
     );
-  } else if (el.kind === "text") {
+  } else if (el.kind === "text" && !hideText) {
     const fs = el.fontSize ?? 20;
     const lines = (el.text || "").split("\n");
     body = (
@@ -230,7 +251,7 @@ function renderElementSvg(
         fill={strokeColor}
       >
         {lines.map((line, li) => (
-          <tspan key={li} x={el.x} dy={li === 0 ? 0 : fs * 1.3}>
+          <tspan key={li} x={el.x} dy={li === 0 ? 0 : fs * 1.25}>
             {line || " "}
           </tspan>
         ))}
@@ -240,7 +261,9 @@ function renderElementSvg(
 
   // Optional label inside rectangle/diamond/ellipse
   const hasShapeLabel =
-    (el.kind === "rectangle" || el.kind === "diamond" || el.kind === "ellipse") && Boolean(el.text?.trim());
+    !hideText &&
+    (el.kind === "rectangle" || el.kind === "diamond" || el.kind === "ellipse") &&
+    Boolean(el.text?.trim());
   const fs = el.fontSize ?? 16;
   const labelLines = hasShapeLabel ? el.text.split("\n") : [];
 
@@ -343,6 +366,7 @@ export function WhiteboardModule({
   const [textInput, setTextInput] = useState(""); // quick-place text input for smoke.mjs compatibility
   const [inlineEdit, setInlineEdit] = useState<{
     index: number | null;
+    isShapeLabel?: boolean;
     wx: number;
     wy: number;
     value: string;
@@ -352,7 +376,33 @@ export function WhiteboardModule({
   } | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const textOpenedAtRef = useRef<number>(0);
   const interactionRef = useRef<Interaction | null>(null);
+
+  const syncTextareaSize = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.width = "auto";
+    ta.style.width = `${Math.max(24, ta.scrollWidth + 6)}px`;
+    ta.style.height = `${Math.max(24, ta.scrollHeight)}px`;
+  }, []);
+
+  useEffect(() => {
+    if (!inlineEdit) return;
+    textOpenedAtRef.current = performance.now();
+    const raf = requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      if (inlineEdit.value) {
+        ta.setSelectionRange(inlineEdit.value.length, inlineEdit.value.length);
+      }
+      syncTextareaSize();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [inlineEdit?.index, inlineEdit?.wx, inlineEdit?.wy, syncTextareaSize]);
 
   const elements = draft?.data.elements ?? [];
   const canWrite = module.can_write && !busy;
@@ -584,29 +634,42 @@ export function WhiteboardModule({
 
   const commitInlineText = () => {
     if (!inlineEdit || !draft) return;
-    const trimmed = inlineEdit.value;
+    const rawVal = inlineEdit.value;
     if (inlineEdit.index !== null) {
-      const next = draft.data.elements.map((el, i) =>
-        i === inlineEdit.index
-          ? {
-              ...el,
-              text: trimmed,
-              fontSize: inlineEdit.fontSize,
-              fontFamily: inlineEdit.fontFamily,
-              strokeColor: inlineEdit.color,
-            }
-          : el
-      );
-      commitElements(next);
-    } else if (trimmed.trim() && draft.data.elements.length < MAX_ELEMENTS) {
+      const targetEl = draft.data.elements[inlineEdit.index];
+      if (targetEl?.kind === "text" && !rawVal.trim()) {
+        // Excalidraw removes empty standalone text elements on commit
+        commitElements(draft.data.elements.filter((_, i) => i !== inlineEdit.index));
+        setSelected([]);
+      } else {
+        const measured =
+          targetEl?.kind === "text"
+            ? measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily)
+            : null;
+        const next = draft.data.elements.map((el, i) =>
+          i === inlineEdit.index
+            ? {
+                ...el,
+                text: rawVal,
+                ...(measured ? { x2: el.x + measured.w, y2: el.y + measured.h } : {}),
+                fontSize: inlineEdit.fontSize,
+                fontFamily: inlineEdit.fontFamily,
+                strokeColor: inlineEdit.color,
+              }
+            : el
+        );
+        commitElements(next);
+      }
+    } else if (rawVal.trim() && draft.data.elements.length < MAX_ELEMENTS) {
+      const measured = measureTextBounds(rawVal, inlineEdit.fontSize, inlineEdit.fontFamily);
       const newEl: WhiteboardElement = {
         id: makeElementId(),
         kind: "text",
         x: inlineEdit.wx,
         y: inlineEdit.wy,
-        x2: inlineEdit.wx + 120,
-        y2: inlineEdit.wy + inlineEdit.fontSize * 1.4,
-        text: trimmed,
+        x2: inlineEdit.wx + measured.w,
+        y2: inlineEdit.wy + measured.h,
+        text: rawVal,
         strokeColor: inlineEdit.color,
         fontSize: inlineEdit.fontSize,
         fontFamily: inlineEdit.fontFamily,
@@ -853,14 +916,16 @@ export function WhiteboardModule({
     }
 
     if (tool === "text") {
+      e.preventDefault();
       if (textInput.trim() && elements.length < MAX_ELEMENTS) {
+        const measured = measureTextBounds(textInput.trim(), style.fontSize, style.fontFamily);
         const el: WhiteboardElement = {
           id: makeElementId(),
           kind: "text",
           x: world.x,
           y: world.y,
-          x2: world.x + 120,
-          y2: world.y + style.fontSize * 1.4,
+          x2: world.x + measured.w,
+          y2: world.y + measured.h,
           text: textInput.trim(),
           strokeColor: style.strokeColor,
           fontSize: style.fontSize,
@@ -871,10 +936,30 @@ export function WhiteboardModule({
         setTextInput("");
         return;
       }
+      // If clicking directly on an existing text element, edit it in-place like Excalidraw
+      const revIdx = [...elements]
+        .reverse()
+        .findIndex((el) => el.kind === "text" && hitTestElement(el, exactWorld.x, exactWorld.y, 8 / view.zoom));
+      const existingIdx = revIdx === -1 ? -1 : elements.length - 1 - revIdx;
+      if (existingIdx !== -1) {
+        const existing = elements[existingIdx];
+        setInlineEdit({
+          index: existingIdx,
+          isShapeLabel: false,
+          wx: existing.x,
+          wy: existing.y,
+          value: existing.text || "",
+          fontSize: existing.fontSize ?? style.fontSize,
+          fontFamily: existing.fontFamily ?? style.fontFamily,
+          color: existing.strokeColor ?? style.strokeColor,
+        });
+        return;
+      }
       setInlineEdit({
         index: null,
-        wx: world.x,
-        wy: world.y,
+        isShapeLabel: false,
+        wx: exactWorld.x,
+        wy: exactWorld.y,
         value: "",
         fontSize: style.fontSize,
         fontFamily: style.fontFamily,
@@ -1159,12 +1244,14 @@ export function WhiteboardModule({
     const el = elements[idx];
     if (el.kind === "text" || el.kind === "rectangle" || el.kind === "diamond" || el.kind === "ellipse") {
       const b = normalizeBounds(el);
+      const isShape = el.kind !== "text";
       setInlineEdit({
         index: idx,
-        wx: el.kind === "text" ? el.x : b.x + 12,
-        wy: el.kind === "text" ? el.y : b.y + b.h / 2 - 12,
+        isShapeLabel: isShape,
+        wx: isShape ? b.x + b.w / 2 : el.x,
+        wy: isShape ? b.y + b.h / 2 : el.y,
         value: el.text || "",
-        fontSize: el.fontSize ?? style.fontSize,
+        fontSize: el.fontSize ?? (isShape ? 16 : style.fontSize),
         fontFamily: el.fontFamily ?? style.fontFamily,
         color: el.strokeColor ?? style.strokeColor,
       });
@@ -1885,7 +1972,9 @@ export function WhiteboardModule({
           {showGrid && <rect width="100%" height="100%" fill={`url(#${gridId})`} aria-hidden />}
 
           <g transform={`translate(${view.panX}, ${view.panY}) scale(${view.zoom})`}>
-            {elements.map((el, idx) => renderElementSvg(el, idx, hatchId, crossHatchId))}
+            {elements.map((el, idx) =>
+              renderElementSvg(el, idx, hatchId, crossHatchId, inlineEdit?.index === idx)
+            )}
             {preview && <g opacity={0.6}>{renderElementSvg(preview, 9999, hatchId, crossHatchId)}</g>}
 
             {/* Selection Boxes & Resize/Rotate Handles */}
@@ -1942,26 +2031,45 @@ export function WhiteboardModule({
           </g>
         </svg>
 
-        {/* Inline World-Positioned Textarea Editor */}
+        {/* Inline Excalidraw-style Transparent Auto-Resizing Textarea */}
         {inlineEdit && (
           <textarea
-            autoFocus
+            ref={textareaRef}
             value={inlineEdit.value}
-            onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
-            onBlur={commitInlineText}
+            rows={1}
+            wrap="off"
+            onChange={(e) => {
+              setInlineEdit({ ...inlineEdit, value: e.target.value });
+              requestAnimationFrame(syncTextareaSize);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onBlur={() => {
+              if (performance.now() - textOpenedAtRef.current < 160) {
+                requestAnimationFrame(() => textareaRef.current?.focus());
+                return;
+              }
+              commitInlineText();
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setInlineEdit(null);
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commitInlineText();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                commitInlineText();
+              } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                commitInlineText();
+              }
             }}
             style={{
               left: `${inlineEdit.wx * view.zoom + view.panX}px`,
               top: `${inlineEdit.wy * view.zoom + view.panY}px`,
+              transform: inlineEdit.isShapeLabel ? "translate(-50%, -50%)" : undefined,
+              textAlign: inlineEdit.isShapeLabel ? "center" : "left",
               fontSize: `${inlineEdit.fontSize * view.zoom}px`,
               fontFamily: fontFamilyCss(inlineEdit.fontFamily),
               color: inlineEdit.color,
+              lineHeight: 1.25,
             }}
-            placeholder="Type..."
-            className="absolute z-30 min-w-[140px] min-h-[36px] resize bg-surface-primary/80 border border-semantic-accent rounded px-1.5 py-0.5 outline-none leading-snug"
+            className="absolute z-30 m-0 p-0 border-0 bg-transparent outline-none resize-none overflow-hidden whitespace-pre caret-white"
           />
         )}
 
