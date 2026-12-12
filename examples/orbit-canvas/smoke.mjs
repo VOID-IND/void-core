@@ -24,7 +24,7 @@ page.setDefaultTimeout(30000);
 const button = (name) => page.getByRole("button", { name, exact: true });
 const link = (name) => page.getByRole("link", { name, exact: true });
 const item = (title) => page.getByRole("button", { name: `Open ${title}`, exact: true });
-const boardLink = link("ORBIT Canvas");
+const boardLink = page.locator("aside").getByRole("link", { name: "ORBIT Canvas", exact: true });
 const drawing = page.getByRole("img", { name: "Whiteboard drawing" });
 const shot = async (name) => {
   if (screenshots) await page.screenshot({ path: join(screenshots, `${name}.png`), animations: "disabled" });

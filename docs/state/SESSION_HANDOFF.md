@@ -4,6 +4,8 @@
 
 - Market has workspace search and per-app detail routes. My Apps lists current installations and launch links. Production publishing still requires a mapped private repository and separate reviewer. Canvas `0.3.0` source is in `VOID-IND/orbit-canvas`. [Market ADR](../decisions/0025-workspace-market-experience.md)
 - Apply `0024_market_offers` before deploying API code that uses workspace listing withdrawal. Apply `0025_app_reinstallation` after deployment to unlock fresh identities for reinstall. A revoked installation retains its data and remains terminal.
+- The production migration sequence reached `0025_app_reinstallation`. All 141 API tests and six VDK tests passed. Browser coverage verified desktop and mobile Market, search, details, consent, My Apps launch, update, workspace isolation, and a fresh reinstall.
+- The legacy Canvas `0.1.0` installation was uninstalled in the production workspace, and its listing was withdrawn there. Canvas `0.3.0` source is committed in the private standalone repository, which is mapped on the production API. Linking and submission need a repository-scoped read-only GitHub credential available to that API. After submission, a separate workspace manager reviews the release.
 
 ## Phase 9 application knowledge · 2026-12-12
 
