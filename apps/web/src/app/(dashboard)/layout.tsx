@@ -793,7 +793,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <div className="space-y-0.5">
                       <Link href="/dashboard/apps" className={navItemClass("/dashboard/apps")}>
                         <LayoutPanelTop aria-hidden className="w-4 h-4 text-text-muted" />
-                        <span>My Apps</span>
+                        <span>All Apps</span>
                       </Link>
                       {hostedModules.data?.map((module) => {
                         const href = moduleHref(module);

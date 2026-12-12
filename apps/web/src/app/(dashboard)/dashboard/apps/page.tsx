@@ -14,7 +14,7 @@ export default function WorkspaceAppsPage() {
   return (
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-text-primary">My Apps</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text-primary">All Apps</h1>
         {marketEnabled && <Link className="text-sm font-medium text-text-secondary hover:text-text-primary" href="/dashboard/market">Browse Market</Link>}
       </div>
       {extensionHostEnabled && activeWorkspace ? (

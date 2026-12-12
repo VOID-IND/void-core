@@ -183,7 +183,13 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
             terms.length > 0 ? "No apps match your search." : "No apps are available in this workspace."}
         </p>
       )}
-      <ul className={view === "market" ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3" : "space-y-3"}>
+      <ul
+        className={
+          view === "market" || view === "library"
+            ? "grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+            : "space-y-3"
+        }
+      >
         {entries.map((offer) => {
           const { version } = offer;
           const { manifest } = version;
@@ -213,18 +219,35 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
             </li>
           );
           return (
-            <li key={version.app_id} className="space-y-5 rounded-lg border border-border-primary bg-surface-primary p-5 sm:p-6">
-              <div className="flex min-w-0 flex-wrap items-start gap-4">
-                <AppSymbol name={manifest.name} />
+            <li
+              key={version.app_id}
+              className={
+                view === "library"
+                  ? "flex flex-col justify-between gap-4 sm:aspect-square rounded-lg border border-border-primary bg-surface-primary p-5 hover:border-border-strong transition-colors"
+                  : "space-y-5 rounded-lg border border-border-primary bg-surface-primary p-5 sm:p-6"
+              }
+            >
+              <div className={view === "library" ? "space-y-3 min-w-0" : "flex min-w-0 flex-wrap items-start gap-4"}>
+                <div className={view === "library" ? "flex items-start justify-between gap-2" : ""}>
+                  <AppSymbol name={manifest.name} />
+                  {view === "library" && label && (
+                    <span className="rounded border border-border-primary bg-surface-secondary px-2 py-0.5 text-[10px] font-mono text-text-secondary">
+                      {label}
+                    </span>
+                  )}
+                </div>
                 <div className="min-w-0 space-y-1">
                   {view === "details" ? <h1 className="break-words text-3xl font-semibold tracking-tight">{manifest.name}</h1> :
                     <h2 className="break-words text-base font-semibold"><Link href={href} className="hover:underline">{manifest.name}</Link></h2>}
-                <p className="break-words text-xs text-text-secondary">{manifest.id} · {installedOffer?.version.version ?? version.version}</p>
-                {view === "details" && <p className="break-words text-xs text-text-secondary">Publisher {manifest.publisher}</p>}
-                {label && <p className="text-sm font-medium text-text-primary">{label}</p>}
+                  <p className="break-words text-xs text-text-secondary">{manifest.id} · {installedOffer?.version.version ?? version.version}</p>
+                  {view === "library" && manifest.description && (
+                    <p className="line-clamp-2 break-words text-xs leading-relaxed text-text-muted pt-1">{manifest.description}</p>
+                  )}
+                  {view === "details" && <p className="break-words text-xs text-text-secondary">Publisher {manifest.publisher}</p>}
+                  {view !== "library" && label && <p className="text-sm font-medium text-text-primary">{label}</p>}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className={view === "library" ? "flex flex-wrap items-center gap-1.5 pt-3 border-t border-border-subtle mt-auto" : "flex flex-wrap items-center gap-2"}>
                 {launchable.map((module) => (
                   <Link key={module.module_id} href={moduleHref(module)}
                     className="inline-flex min-h-8 items-center rounded-md bg-text-primary px-3 text-xs font-medium text-canvas focus-visible:outline focus-visible:outline-offset-2">
