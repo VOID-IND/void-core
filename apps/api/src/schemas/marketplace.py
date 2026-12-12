@@ -46,7 +46,7 @@ class SubmissionBuild(RegistryRequest):
 
 class SubmissionResponse(RegistryRequest):
     id: UUID
-    workspace_id: UUID
+    workspace_id: UUID | None
     version: AppVersionResponse
     repository_id: int
     artifact_digest: str

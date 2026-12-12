@@ -3,10 +3,12 @@ import time
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import delete
 
 from src.api.v1.control import _totp
 from src.core.config import settings
 from src.core.security import hash_password
+from src.models.workspace import Workspace
 from test_app_registry import data, registry, session_headers
 from test_developer_portal import portal
 
@@ -55,7 +57,7 @@ async def test_control_lockout_is_persistent(registry, control):
     assert (await client.post(f"{BASE}/session", headers=control, json=login_payload())).status_code == 429
 
 
-async def test_only_control_can_publish_and_second_workspace_can_install(portal, control, monkeypatch):
+async def test_only_control_can_publish_and_second_workspace_can_install(portal, control, monkeypatch, db_sessions):
     reg = portal.registry
     client = reg.client
     url = "/api/v1/auth/me/developer"
@@ -96,3 +98,7 @@ async def test_only_control_can_publish_and_second_workspace_can_install(portal,
     assert data(await client.post(reg.workspace_path(reg.second_workspace, "installations"),
                                   headers=second, json=install))["status"] == "active"
     assert (await client.get(market, headers=session_headers(reg.member))).status_code == 403
+    async with db_sessions.begin() as db:
+        await db.execute(delete(Workspace).where(Workspace.id == reg.workspace.id))
+    assert data(await client.get(market, headers=second))[0]["version"]["id"] == version["id"]
+    assert data(await client.get(f"{BASE}/submissions?status=approved", headers=headers))[0]["workspace_id"] is None

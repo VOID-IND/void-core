@@ -36,7 +36,7 @@ class MarketplaceSubmission(Base, RegistryRecord):
         ),
     )
 
-    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    workspace_id: Mapped[UUID | None] = mapped_column(ForeignKey("workspaces.id", ondelete="SET NULL"))
     version_id: Mapped[UUID] = mapped_column(nullable=False)
     artifact_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     repository_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
