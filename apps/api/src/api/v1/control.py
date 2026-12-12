@@ -18,7 +18,7 @@ from src.api.v1.marketplace import Marketplace, submission_response
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import generate_secure_token, verify_password
-from src.models.app_registry import RegistryAppVersion
+from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion
 from src.models.marketplace import ControlAdminState, MarketplaceSubmission
 from src.schemas.app_registry import RegistryRequest
 from src.schemas.common import ResponseEnvelope
@@ -124,6 +124,26 @@ async def queue(
         statement = statement.where(MarketplaceSubmission.id < before)
     rows = (await db.execute(statement.order_by(MarketplaceSubmission.id.desc()).limit(limit))).all()
     return ResponseEnvelope(data=[submission_response(submission, release) for submission, release in rows])
+
+
+@router.get("/submissions/{submission_id}/artifact", response_class=Response)
+async def download_artifact(submission_id: UUID, db: DB, x_void_control_session: SessionHeader):
+    await _session(db, x_void_control_session)
+    payload = await db.scalar(select(RegistryAppArtifact.payload).join(
+        MarketplaceSubmission, MarketplaceSubmission.version_id == RegistryAppArtifact.version_id,
+    ).where(
+        MarketplaceSubmission.id == submission_id,
+        MarketplaceSubmission.central_intake.is_(True),
+        MarketplaceSubmission.artifact_digest == RegistryAppArtifact.digest,
+        RegistryAppArtifact.revoked_at.is_(None),
+    ))
+    if payload is None:
+        raise HTTPException(404, "The verified review package is unavailable.")
+    return Response(payload, media_type="application/zip", headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": 'attachment; filename="void-review.voidapp"',
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.post("/submissions/{submission_id}/review", response_model=ResponseEnvelope[SubmissionResponse])

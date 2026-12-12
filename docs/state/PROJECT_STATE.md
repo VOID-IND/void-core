@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Self-service GitHub publishing · 2026-12-13
+
+- The Developer Portal generates the publisher proof and accepts a GitHub URL or an owner/repository pair. External public sources use anonymous verification. Private sources use the optional platform GitHub App. Control verifies current proof and source access before approval and can download the immutable package. [ADR](../decisions/0028-marketplace-self-service-source.md)
+
 ## VOID Control sign-in · 2026-12-12
 
 - VOID Control uses the enrolled administrator email and password. Core still verifies the service credential, throttles login attempts in PostgreSQL, and issues revocable 20-minute sessions. [Control sign-in ADR](../decisions/0027-control-password-sign-in.md)

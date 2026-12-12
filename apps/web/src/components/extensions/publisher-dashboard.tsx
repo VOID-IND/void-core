@@ -32,6 +32,11 @@ type Submission = {
 const field = "mt-1 block w-full min-w-0 rounded-md border border-border-primary bg-canvas px-3 py-2 text-sm text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-secondary";
 const panel = "min-w-0 space-y-4 border border-border-primary bg-surface-primary p-4";
 const pageSize = 25;
+const appIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const repositoryPattern = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9_.-]{0,99}$/;
+const githubAppSlug = process.env.NEXT_PUBLIC_MARKETPLACE_GITHUB_APP_SLUG ?? "";
+const githubInstallUrl = /^[a-z0-9][a-z0-9-]{0,99}$/.test(githubAppSlug)
+  ? `https://github.com/apps/${githubAppSlug}/installations/new` : null;
 const statusLabel: Record<Submission["status"], string> = {
   pending: "Pending review", approved: "Approved", rejected: "Rejected",
 };
@@ -60,6 +65,10 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
   publisher: Publisher; workspace: WorkspaceItem; actorId: string;
 }) {
   const [repositoryId, setRepositoryId] = useState("");
+  const [appKeyInput, setAppKeyInput] = useState("");
+  const appKey = appKeyInput.trim().toLowerCase();
+  const validAppKey = appIdPattern.test(appKey) && appKey.startsWith(publisher.namespace + ".");
+  const proof = JSON.stringify({ app_id: appKey, publisher_id: publisher.id }, null, 2) + "\n";
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [openLogs, setOpenLogs] = useState<string | null>(null);
@@ -126,16 +135,23 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
+    const repository = String(values.get("repository")).trim().toLowerCase()
+      .replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "").replace(/\.git$/, "");
+    if (!validAppKey || !repositoryPattern.test(repository)) {
+      setFeedback("");
+      setError(!validAppKey
+        ? `Enter the App ID from your manifest, such as ${publisher.namespace}.app-name.`
+        : "Enter a GitHub repository as owner/repository or its HTTPS URL.");
+      return;
+    }
     void act(async () => {
-      const link = await extensionRequest<RepoLink>(`${base}/repositories`, post({
-        app_key: String(values.get("app_key")).trim(),
-        repository: String(values.get("repository")).trim(),
-      }));
+      const link = await extensionRequest<RepoLink>(`${base}/repositories`, post({ app_key: appKey, repository }));
       client.setQueryData<RepoLink[]>(linksKey, (items) => [
         link, ...(items ?? []).filter((item) => item.id !== link.id),
       ]);
       setRepositoryId(link.id);
       setFeedback(`${link.repository} linked.`);
+      setAppKeyInput("");
       form.reset();
     });
   }
@@ -184,13 +200,6 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
       <div className="grid gap-4 lg:grid-cols-2">
         <section id="repositories" aria-label="GitHub repositories" className={panel}>
           <h2 className="text-base font-semibold">GitHub repositories</h2>
-          {centralMarketplaceEnabled && <details className="text-sm text-text-secondary">
-            <summary className="cursor-pointer">Verify a public repository</summary>
-            <p className="mt-2">Commit a root <code>void-publisher.json</code> on the default branch with your app ID and publisher ID before linking. Private repositories require operator approval.</p>
-            <pre className="mt-2 whitespace-pre-wrap break-all rounded-md border border-border-primary p-2 text-xs">
-              {JSON.stringify({app_id: `${publisher.namespace}.app-name`, publisher_id: publisher.id}, null, 2)}
-            </pre>
-          </details>}
           {repositories.isPending && <p role="status" className="text-sm text-text-secondary">Loading links…</p>}
           {links.length > 0 && (
             <ul className="divide-y divide-border-subtle">
@@ -205,11 +214,25 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
           )}
           <form onSubmit={linkRepository} className="space-y-3">
             <label className="block text-sm text-text-secondary">App ID
-              <input className={field} name="app_key" required maxLength={81} placeholder={`${publisher.namespace}.app-name`} />
+              <input className={field} name="app_key" required maxLength={81} placeholder={`${publisher.namespace}.app-name`}
+                value={appKeyInput} onChange={(event) => setAppKeyInput(event.target.value)} />
             </label>
             <label className="block text-sm text-text-secondary">GitHub repository
-              <input className={field} name="repository" required maxLength={140} placeholder="owner/repository" />
+              <input className={field} name="repository" required maxLength={170} placeholder="owner/repository or GitHub URL" />
             </label>
+            {centralMarketplaceEnabled && (
+              <details className="space-y-2 text-sm text-text-secondary">
+                <summary className="cursor-pointer">Set up a self-service link</summary>
+                <p>Commit the publisher proof as <code>void-publisher.json</code> at the root of your default branch.</p>
+                {githubInstallUrl && <p>For a private repository, first
+                  {" "}<a className="underline underline-offset-4" href={githubInstallUrl} target="_blank" rel="noreferrer">install the VOID GitHub App</a>
+                  {" "}and select that repository.</p>}
+                {validAppKey ? (
+                  <a className="inline-block underline underline-offset-4" download="void-publisher.json"
+                    href={`data:application/json;charset=utf-8,${encodeURIComponent(proof)}`}>Download publisher proof</a>
+                ) : <p>Enter your app ID above to generate its proof.</p>}
+              </details>
+            )}
             <Button size="sm" type="submit" disabled={busy}>Link repository</Button>
           </form>
         </section>

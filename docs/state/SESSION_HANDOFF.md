@@ -1,5 +1,10 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Self-service GitHub publishing · 2026-12-13
+
+- Core and VOID Control implement anonymous public proofs, repository-scoped App tokens for private sources, and an authenticated Control package download. Production private linking requires one VOID-IND GitHub App configuration on Core and its install slug on the dashboard. [Operator setup](../architecture/EXTENSION_ARCHITECTURE.md#self-service-github-publishing)
+- Integration tests use a GitHub HTTP fixture. Verify a real private installation after the platform App is registered.
+
 ## VOID Control sign-in · 2026-12-12
 
 - Deploy the Core Control API before the standalone Control form. The existing administrator credentials continue to work after deployment. Password-only sessions replace previous sessions, and Core still accepts the legacy form payload during the cutover. No migration is needed. [Control sign-in ADR](../decisions/0027-control-password-sign-in.md)

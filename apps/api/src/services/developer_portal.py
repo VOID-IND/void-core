@@ -35,12 +35,8 @@ class DeveloperPortal:
         try:
             if operator_repository(payload.app_key, payload.repository):
                 repository_id = await self.source.repository_id(payload.repository)
-            elif (settings.CENTRAL_MARKETPLACE_ENABLED and not payload.repository.startswith("void-ind/")
-                  and payload.repository not in {value.lower() for value in settings.MARKETPLACE_GITHUB_REPOSITORIES.values()}
-                  and payload.app_key not in settings.MARKETPLACE_GITHUB_REPOSITORIES):
-                repository_id = await self.source.prove_public_repository(payload.repository, payload.app_key, str(publisher_id))
             else:
-                require_marketplace_repository(payload.app_key, payload.repository)
+                _, repository_id = await self.marketplace.proved_source(payload.app_key, payload.repository, publisher_id)
         except GitHubUnavailable as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         link = await self.db.scalar(

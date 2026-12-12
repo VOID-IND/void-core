@@ -202,6 +202,14 @@ Build the package from the separate app checkout with `node packages/vdk/bin/voi
 
 Repository linking and listing use `/api/v1/developer-portal/publishers/{publisher_id}/repositories`. POST `/{link_id}/submissions` takes an `application/zip` body and `workspace_id` and `commit_sha` query parameters. The upload, staging and submission are transactional. GET `/api/v1/developer-portal/publishers/{publisher_id}/workspaces/{workspace_id}/submissions` lists the publisher's own submissions for that workspace. [Developer portal ADR](../decisions/0016-developer-portal-repository-links.md) · [Local walkthrough](../../examples/orbit-canvas/README.md#optional-developer-portal-demo)
 
+## Self-service GitHub publishing
+
+Use a verified developer account and select a publisher whose namespace matches the app manifest. Under **Developer → GitHub repositories**, enter the app ID and either the GitHub URL or `owner/repository`. Expand **Set up a self-service link**, download the proof and commit `void-publisher.json` at the root of the default branch. A public repository can then be linked immediately. For a private repository, install the VOID GitHub App from the link in the same panel and select only the source repository. GitHub organization owners may need to approve the installation.
+
+Package with the VDK and use **Submit for review** with the full source commit and package. The proof remains on the default branch through review. VOID Control reviewers can use **Download verified package** and inspect the actual package bytes even when GitHub's repo page requires membership. Review, publication, workspace installation consent and artifact revocation use the central workflow.
+
+To enable the GitHub App once for the platform, register an app owned by VOID-IND that **Any account** can install. Use only **Repository permissions → Contents → Read-only** and GitHub's mandatory read-only metadata. Leave webhooks and OAuth callbacks disabled. Save the App ID and generated PEM as the backend's `MARKETPLACE_GITHUB_APP_ID` and sensitive `MARKETPLACE_GITHUB_APP_PRIVATE_KEY`. Set the dashboard's `NEXT_PUBLIC_MARKETPLACE_GITHUB_APP_SLUG` to its GitHub URL slug. Deploy Core and the Control console with the corresponding changes. Operator allowlists and tokens remain available for legacy managed sources. See [ADR 0028](../decisions/0028-marketplace-self-service-source.md).
+
 ## Local GitHub builds
 
 Apply `0022_build_logs` to the local database and enable `GITHUB_BUILDS_ENABLED=true` on the API and `NEXT_PUBLIC_GITHUB_BUILDS_ENABLED=true` on the web process. The developer portal and private marketplace flags and loopback requirements still apply. The local API starts a background worker that uses Node with permission support and the installed workspace VDK dependencies.

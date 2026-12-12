@@ -1,0 +1,9 @@
+# ADR 0028 — Self-service marketplace source access
+
+**Status** Accepted · 2026-12-13
+
+This extends the source-linking rules in [ADR 0026](0026-central-marketplace-control.md). An eligible developer with publisher ownership can link a repository after committing the form's `void-publisher.json` proof to its default branch. The proof binds the publisher UUID and app ID to a change made by someone who can update the source branch. The API separately checks the publisher namespace and pins the numeric GitHub repository ID.
+
+Public GitHub source is verified anonymously. Private source uses one VOID-owned GitHub App with read-only Contents access. The developer installs the App from GitHub and selects the source repository, then proves write access through the same file. VOID looks up the repository's installation using a short-lived app JWT and exchanges it server-side for a token scoped to just that repository and read-only Contents. The initial request scopes by name within the installation and subsequent verification scopes by the pinned repository ID. VOID never asks a publisher for a personal access token or returns the App credential to the browser. Revoked or removed installation access or proof blocks new submissions and pending approval.
+
+Operator mappings and credentials continue to serve existing managed repositories. Mapped app and repository names, VOID Core and VOID Control cannot be linked through self-service. The Hobby workflow uses VDK packaging and uploaded artifacts with GitHub commit verification. The administrator can download the exact verified package from Control through the authenticated Core API, review its declared files locally, then accept or reject the digest. An approved release remains tied to its verified immutable artifact and uses the existing artifact revocation path.

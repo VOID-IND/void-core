@@ -31,3 +31,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0025](0025-workspace-market-experience.md) | Workspace Market and My Apps | `Accepted` | 2026-12-12 | Storefront discovery, workspace listing withdrawal and fresh installation identities. |
 | [ADR-0026](0026-central-marketplace-control.md) | Central marketplace review | `Accepted` | 2026-12-12 | Separate developer opt-in, Control authentication and global review. |
 | [ADR-0027](0027-control-password-sign-in.md) | VOID Control password sign-in | `Accepted` | 2026-12-12 | Preconfigured administrator and throttled password verification. |
+| [ADR-0028](0028-marketplace-self-service-source.md) | Self-service marketplace source | `Accepted` | 2026-12-13 | Publisher proof, repository-scoped GitHub App credentials and private artifact review. |

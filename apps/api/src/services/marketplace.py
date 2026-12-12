@@ -16,7 +16,7 @@ from src.models.user import User
 from src.schemas.marketplace import ReviewStatus, SubmissionCreate, SubmissionReview
 from src.services.app_registry_service import AppRegistryService
 from src.services.github_build import BuildProvenance
-from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
+from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable, RepositoryProofMissing
 
 
 def operator_repository(app_key: str, repo: str) -> bool:
@@ -24,6 +24,12 @@ def operator_repository(app_key: str, repo: str) -> bool:
     return repo not in {"void-ind/void-core", "void-ind/void-control"} and mappings.get(app_key) == repo and (
         list(mappings.values()).count(repo) == 1
     )
+
+
+def self_service_repository(app_key: str, repo: str) -> bool:
+    mappings = settings.MARKETPLACE_GITHUB_REPOSITORIES
+    return (settings.CENTRAL_MARKETPLACE_ENABLED and repo not in {"void-ind/void-core", "void-ind/void-control"}
+            and app_key not in mappings and repo not in {value.lower() for value in mappings.values()})
 
 
 def require_marketplace_repository(app_key: str, repo: str) -> None:
@@ -37,6 +43,18 @@ class MarketplaceService:
         self.db = db
         self.source = source
         self.registry = AppRegistryService(db)
+
+    async def proved_source(self, app_key: str, repo: str, publisher_id: UUID, expected_id: int | None = None):
+        if not self_service_repository(app_key, repo):
+            raise HTTPException(403, "This app requires its own approved GitHub repository.")
+        try:
+            source, repository_id = await self.source.proved_source(repo, app_key, str(publisher_id), expected_id=expected_id)
+        except RepositoryProofMissing as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except GitHubUnavailable as exc:
+            raise HTTPException(502, str(exc)) from exc
+        self._check_repository_id(repository_id, expected_id)
+        return source, repository_id
 
     def _by_workspace(self, workspace_id: UUID):
         return (
@@ -76,7 +94,7 @@ class MarketplaceService:
         repo = payload.repository
         link = await self.db.scalar(select(PublisherRepository).where(PublisherRepository.app_key == release.manifest["id"]))
         operator_source = operator_repository(release.manifest["id"], repo)
-        if not operator_source and (not settings.CENTRAL_MARKETPLACE_ENABLED or link is None or build is not None):
+        if not operator_source and (link is None or build is not None or not self_service_repository(release.manifest["id"], repo)):
             require_marketplace_repository(release.manifest["id"], repo)
         if link is not None:
             if link.publisher_id != payload.publisher_id or link.repository != repo:
@@ -88,13 +106,15 @@ class MarketplaceService:
         ):
             raise HTTPException(status_code=409, detail="Build provenance does not match the release.")
         artifact = await self._artifact(release.id, payload.artifact_digest)
+        verifier = self.source
+        if not operator_source:
+            verifier, _ = await self.proved_source(release.manifest["id"], repo, payload.publisher_id, linked_repository_id)
         existing = await self.db.scalar(self._submission_query(workspace_id, release.id))
         if existing is not None:
             return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
         if build is None:
             await self.db.refresh(artifact, ["payload"])
             try:
-                verifier = self.source if operator_source else GitHubSourceVerifier(self.source.transport, use_token=False)
                 repository_id = await verifier.verify(repo, payload.commit_sha, artifact.payload)
             except GitHubUnavailable as exc:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -257,6 +277,8 @@ class MarketplaceService:
             if link is None:
                 raise HTTPException(409, "The publisher must link the source repository.")
             self._check_repository_id(submission.repository_id, link.repository_id)
+            if not operator_repository(release.manifest["id"], submission.repository):
+                await self.proved_source(release.manifest["id"], submission.repository, link.publisher_id, link.repository_id)
             await self._artifact(release.id, submission.artifact_digest, lock=True)
         submission.status = payload.decision
         submission.control_reviewer = reviewer

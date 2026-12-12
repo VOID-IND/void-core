@@ -4,6 +4,7 @@ import asyncio
 from base64 import b64decode
 from binascii import Error as BadBase64
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha1
 from io import BytesIO
 import json
@@ -11,6 +12,7 @@ import re
 from zipfile import ZipFile
 
 import httpx
+import jwt
 
 from src.core.config import settings
 from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, parse_extension_manifest
@@ -23,6 +25,14 @@ SHA = re.compile(r"[a-f0-9]{40}")
 
 
 class GitHubUnavailable(ValueError):
+    pass
+
+
+class GitHubNotFound(GitHubUnavailable):
+    pass
+
+
+class RepositoryProofMissing(ValueError):
     pass
 
 
@@ -42,15 +52,22 @@ def _object_sha(value: object) -> str:
 
 
 class GitHubSourceVerifier:
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None, *, use_token: bool = True):
+    def __init__(
+        self, transport: httpx.AsyncBaseTransport | None = None, *,
+        use_token: bool = True, installation_token: str | None = None,
+    ):
         self.transport = transport
         self.use_token = use_token
+        self.installation_token = installation_token
 
-    def _client(self) -> httpx.AsyncClient:
+    def _client(self, app_jwt: str | None = None) -> httpx.AsyncClient:
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        token = settings.MARKETPLACE_GITHUB_TOKEN
-        if token and self.use_token:
-            headers["Authorization"] = f"Bearer {token.get_secret_value()}"
+        legacy = settings.MARKETPLACE_GITHUB_TOKEN
+        token = app_jwt or self.installation_token
+        if token is None and self.use_token and legacy:
+            token = legacy.get_secret_value()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         return httpx.AsyncClient(
             base_url=GITHUB_API, headers=headers, follow_redirects=False,
             trust_env=False, timeout=5, transport=self.transport,
@@ -63,23 +80,83 @@ class GitHubSourceVerifier:
         except (TimeoutError, httpx.HTTPError) as exc:
             raise GitHubUnavailable("Could not verify repository identity with GitHub.") from exc
 
-    async def prove_public_repository(self, repository: str, app_key: str, publisher_id: str) -> int:
-        """A public source must demonstrate write access without private GitHub credentials."""
-        source = GitHubSourceVerifier(self.transport, use_token=False)
+    async def proved_source(
+        self, repository: str, app_key: str, publisher_id: str, *, expected_id: int | None = None,
+    ) -> tuple["GitHubSourceVerifier", int]:
+        public = GitHubSourceVerifier(self.transport, use_token=False)
         try:
-            async with asyncio.timeout(10), source._client() as client:
-                identity = await source._repository_id(client, repository)
-                proof = await source._read(client, f"/repos/{repository}/contents/void-publisher.json", 16_384)
-                if proof.get("type") != "file" or proof.get("encoding") != "base64" or proof.get("size", 4097) > 4096:
-                    raise GitHubUnavailable("The repository proof must be a small regular file.")
-                raw = b64decode("".join(proof.get("content", "").split()), validate=True)
-                if json.loads(raw) != {"app_id": app_key, "publisher_id": publisher_id}:
-                    raise GitHubUnavailable("The repository proof does not match this publisher.")
-                return identity
-        except (TypeError, AttributeError, TimeoutError, httpx.HTTPError, UnicodeError, ValueError, RecursionError) as exc:
-            if isinstance(exc, GitHubUnavailable):
-                raise
-            raise GitHubUnavailable("Could not verify the public repository proof.") from exc
+            async with asyncio.timeout(15):
+                try:
+                    async with public._client() as client:
+                        repository_id = await public._repository_id(client, repository)
+                except GitHubNotFound:
+                    try:
+                        private = await public._installation_source(repository, expected_id)
+                        async with private._client() as client:
+                            repository_id = await private._repository_id(client, repository)
+                            await private._verify_proof(client, repository, app_key, publisher_id)
+                    except (GitHubNotFound, RepositoryProofMissing) as exc:
+                        raise RepositoryProofMissing(
+                            "For a private repository, install the VOID GitHub App and commit your publisher proof.",
+                        ) from exc
+                    return private, repository_id
+
+                async with public._client() as client:
+                    await public._verify_proof(client, repository, app_key, publisher_id)
+                return public, repository_id
+        except GitHubNotFound as exc:
+            raise RepositoryProofMissing(
+                "Connect the repository in GitHub and commit the publisher proof to its default branch.",
+            ) from exc
+        except (TimeoutError, httpx.HTTPError) as exc:
+            raise GitHubUnavailable("Could not verify repository access with GitHub.") from exc
+
+    async def _installation_source(self, repository: str, expected_id: int | None) -> "GitHubSourceVerifier":
+        app_id = settings.MARKETPLACE_GITHUB_APP_ID
+        key = settings.MARKETPLACE_GITHUB_APP_PRIVATE_KEY
+        if app_id <= 0 or not key or not key.get_secret_value():
+            raise RepositoryProofMissing("Use a public repository or connect through the VOID GitHub App when available.")
+        now = int(datetime.now(timezone.utc).timestamp())
+        try:
+            assertion = jwt.encode(
+                {"iat": now - 60, "exp": now + 5 * 60, "iss": str(app_id)},
+                key.get_secret_value(), algorithm="RS256",
+            )
+        except (ValueError, jwt.PyJWTError, TypeError) as exc:
+            raise GitHubUnavailable("The VOID GitHub App is unavailable.") from exc
+        async with self._client(app_jwt=assertion) as client:
+            installation = await self._read(client, f"/repos/{repository}/installation")
+            installation_id = installation.get("id")
+            if (type(installation_id) is not int or not 0 < installation_id < 2**63
+                    or installation.get("app_id") != app_id or installation.get("suspended_at") is not None):
+                raise RepositoryProofMissing("Connect this repository in the VOID GitHub App.")
+            selection = {"repository_ids": [expected_id]} if expected_id is not None else {
+                "repositories": [repository.split("/", 1)[1]],
+            }
+            grant = await self._read(
+                client, f"/app/installations/{installation_id}/access_tokens", 16_384,
+                method="POST", body={**selection, "permissions": {"contents": "read"}}, status=201,
+            )
+        token = grant.get("token")
+        if not isinstance(token, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,4096}", token):
+            raise GitHubUnavailable("GitHub did not return repository access.")
+        return GitHubSourceVerifier(self.transport, use_token=False, installation_token=token)
+
+    async def _verify_proof(
+        self, client: httpx.AsyncClient, repository: str, app_key: str, publisher_id: str,
+    ) -> None:
+        proof = await self._read(client, f"/repos/{repository}/contents/void-publisher.json", 16_384)
+        content, size = proof.get("content"), proof.get("size")
+        if (proof.get("type") != "file" or proof.get("encoding") != "base64" or not isinstance(content, str)
+                or type(size) is not int or not 0 < size <= 4096):
+            raise RepositoryProofMissing("Commit the publisher proof as void-publisher.json on the default branch.")
+        try:
+            raw = b64decode("".join(content.split()), validate=True)
+            matched = len(raw) == size and json.loads(raw) == {"app_id": app_key, "publisher_id": publisher_id}
+        except (ValueError, RecursionError):
+            matched = False
+        if not matched:
+            raise RepositoryProofMissing("The publisher proof does not match this app and publisher.")
 
     async def verify(self, repository: str, commit: str, package: bytes) -> int:
         try:
@@ -88,9 +165,14 @@ class GitHubSourceVerifier:
         except (TimeoutError, httpx.HTTPError) as exc:
             raise GitHubUnavailable("Could not verify source with GitHub.") from exc
 
-    async def _read(self, client: httpx.AsyncClient, path: str, limit: int = BLOB_LIMIT) -> dict:
-        async with client.stream("GET", path, headers={"Accept-Encoding": "identity"}) as response:
-            if response.status_code != 200:
+    async def _read(
+        self, client: httpx.AsyncClient, path: str, limit: int = BLOB_LIMIT, *,
+        method: str = "GET", body: dict | None = None, status: int = 200,
+    ) -> dict:
+        async with client.stream(method, path, headers={"Accept-Encoding": "identity"}, json=body) as response:
+            if response.status_code == 404:
+                raise GitHubNotFound("GitHub could not provide the configured repository or commit.")
+            if response.status_code != status:
                 raise GitHubUnavailable("GitHub could not provide the configured repository or commit.")
             if response.headers.get("Content-Encoding", "identity") != "identity":
                 raise GitHubUnavailable("GitHub returned an unexpected content encoding.")
