@@ -59,6 +59,7 @@ class WorkspaceOfferResponse(RegistryResponse):
     version: AppVersionResponse
     created_at: datetime
     artifact: ArtifactResponse | None = None
+    is_public: bool = False
 
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]

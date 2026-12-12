@@ -15,6 +15,7 @@ class User(Base, UUIDMixin, TimestampMixin):
     avatar_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     is_private_member: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    developer_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     scoped_workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", name="fk_users_scoped_workspace", ondelete="CASCADE", use_alter=True),

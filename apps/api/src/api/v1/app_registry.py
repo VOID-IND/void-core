@@ -166,6 +166,20 @@ async def withdraw_workspace_offer(workspace_id: UUID, offer_id: UUID, actor: Ac
     return ResponseEnvelope(data=True)
 
 
+@router.get("/workspaces/{workspace_id}/publications", response_model=ResponseEnvelope[list[WorkspaceOfferResponse]])
+async def list_marketplace_publications(
+    workspace_id: UUID, actor: Actor, registry: Registry, before: UUID | None = None, limit: PageLimit = 25,
+):
+    rows = await registry.list_publications(actor, workspace_id, before, limit)
+    return ResponseEnvelope(data=[
+        WorkspaceOfferResponse(
+            id=publication.id, workspace_id=workspace_id, offered_by=None, is_public=True,
+            version=AppVersionResponse.model_validate(release), created_at=publication.reviewed_at,
+            artifact=ArtifactResponse.model_validate(artifact),
+        ) for publication, release, artifact in rows
+    ])
+
+
 @router.post("/workspaces/{workspace_id}/installations", response_model=ResponseEnvelope[WorkspaceInstallationResponse])
 async def install_app(
     workspace_id: UUID, payload: WorkspaceInstallationCreate, actor: Actor, registry: Registry

@@ -69,7 +69,7 @@ class BuildQueue:
     async def enqueue(
         self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID, commit_sha: str,
     ) -> BuildResponse:
-        link = await self.portal.authorize_release_link(actor, publisher_id, link_id, workspace_id)
+        link = await self.portal.authorize_release_link(actor, publisher_id, link_id, workspace_id, for_build=True)
         build = await self.db.scalar(
             insert(PublisherBuild).values(link_id=link.id, workspace_id=workspace_id,
                 requested_by=actor.id, commit_sha=commit_sha)
@@ -146,7 +146,7 @@ class BuildQueue:
         self, actor: User, publisher_id: UUID, workspace_id: UUID, build_id: UUID, expected_attempt: int,
     ) -> BuildResponse:
         build, job, repository = await self._find_build(actor, publisher_id, workspace_id, build_id, lock=True)
-        await self.portal.authorize_release_link(actor, publisher_id, build.link_id, workspace_id)
+        await self.portal.authorize_release_link(actor, publisher_id, build.link_id, workspace_id, for_build=True)
         if job.status not in {"failed", "cancelled"}:
             raise HTTPException(status_code=409, detail="Only failed or cancelled builds can be retried.")
         if job.attempts != expected_attempt:
@@ -234,7 +234,7 @@ async def _authorized_source(portal: DeveloperPortal, claim: Claim) -> tuple[Pub
     if row is None:
         raise HTTPException(status_code=403, detail="The publisher no longer has access to run this build.")
     build, actor, link = row
-    await portal.authorize_release_link(actor, link.publisher_id, link.id, build.workspace_id)
+    await portal.authorize_release_link(actor, link.publisher_id, link.id, build.workspace_id, for_build=True)
     return build, actor, link
 
 

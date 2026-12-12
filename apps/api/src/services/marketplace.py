@@ -19,9 +19,15 @@ from src.services.github_build import BuildProvenance
 from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
 
 
-def require_marketplace_repository(app_key: str, repo: str) -> None:
+def operator_repository(app_key: str, repo: str) -> bool:
     mappings = {key: value.lower() for key, value in settings.MARKETPLACE_GITHUB_REPOSITORIES.items()}
-    if repo == "void-ind/void-core" or mappings.get(app_key) != repo or list(mappings.values()).count(repo) != 1:
+    return repo not in {"void-ind/void-core", "void-ind/void-control"} and mappings.get(app_key) == repo and (
+        list(mappings.values()).count(repo) == 1
+    )
+
+
+def require_marketplace_repository(app_key: str, repo: str) -> None:
+    if not operator_repository(app_key, repo):
         raise HTTPException(status_code=403, detail="This app requires its own approved GitHub repository.")
 
 
@@ -38,6 +44,14 @@ class MarketplaceService:
             .join(RegistryAppVersion, RegistryAppVersion.id == MarketplaceSubmission.version_id)
             .where(MarketplaceSubmission.workspace_id == workspace_id)
         )
+
+    def _submission_query(self, workspace_id: UUID, version_id: UUID):
+        if not settings.CENTRAL_MARKETPLACE_ENABLED:
+            return self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == version_id)
+        return select(MarketplaceSubmission).where(
+            MarketplaceSubmission.version_id == version_id,
+            (MarketplaceSubmission.status == "pending") | (MarketplaceSubmission.control_reviewer.is_not(None)),
+        ).order_by(MarketplaceSubmission.id).limit(1)
 
     async def _artifact(self, version_id: UUID, digest: str, *, lock: bool = False) -> RegistryAppArtifact:
         query = select(RegistryAppArtifact).where(
@@ -59,8 +73,10 @@ class MarketplaceService:
         await self.registry._owned_publisher(actor, payload.publisher_id)
         release = await self.registry._publisher_release(payload.publisher_id, payload.version_id)
         repo = payload.repository
-        require_marketplace_repository(release.manifest["id"], repo)
         link = await self.db.scalar(select(PublisherRepository).where(PublisherRepository.app_key == release.manifest["id"]))
+        operator_source = operator_repository(release.manifest["id"], repo)
+        if not operator_source and (not settings.CENTRAL_MARKETPLACE_ENABLED or link is None or build is not None):
+            require_marketplace_repository(release.manifest["id"], repo)
         if link is not None:
             if link.publisher_id != payload.publisher_id or link.repository != repo:
                 raise HTTPException(status_code=409, detail="Submission does not match the publisher's repository link.")
@@ -71,13 +87,14 @@ class MarketplaceService:
         ):
             raise HTTPException(status_code=409, detail="Build provenance does not match the release.")
         artifact = await self._artifact(release.id, payload.artifact_digest)
-        existing = await self.db.scalar(self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == release.id))
+        existing = await self.db.scalar(self._submission_query(workspace_id, release.id))
         if existing is not None:
             return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
         if build is None:
             await self.db.refresh(artifact, ["payload"])
             try:
-                repository_id = await self.source.verify(repo, payload.commit_sha, artifact.payload)
+                verifier = self.source if operator_source else GitHubSourceVerifier(self.source.transport, use_token=False)
+                repository_id = await verifier.verify(repo, payload.commit_sha, artifact.payload)
             except GitHubUnavailable as exc:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
             except ValueError as exc:
@@ -87,6 +104,11 @@ class MarketplaceService:
 
         self._check_repository_id(repository_id, linked_repository_id)
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
+        if settings.CENTRAL_MARKETPLACE_ENABLED:
+            await self.db.scalar(select(RegistryAppVersion.id).where(RegistryAppVersion.id == release.id).with_for_update())
+            existing = await self.db.scalar(self._submission_query(workspace_id, release.id))
+            if existing is not None:
+                return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
         await self._artifact(release.id, payload.artifact_digest, lock=True)
         submission = await self.db.scalar(
             insert(MarketplaceSubmission).values(
@@ -125,7 +147,7 @@ class MarketplaceService:
             raise HTTPException(status_code=403, detail="A standard account is required.")
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
         query = self._by_workspace(workspace_id)
-        if not await self.registry.auth.check_capability(actor, workspace_id, "workspace.settings"):
+        if settings.CENTRAL_MARKETPLACE_ENABLED or not await self.registry.auth.check_capability(actor, workspace_id, "workspace.settings"):
             query = query.where(MarketplaceSubmission.submitted_by == actor.id)
         if status is not None:
             query = query.where(MarketplaceSubmission.status == status)
@@ -136,7 +158,11 @@ class MarketplaceService:
     async def list_publisher(self, actor: User, publisher_id: UUID, workspace_id: UUID, before: UUID | None, limit: int):
         await self.registry._owned_publisher(actor, publisher_id)
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
-        query = self._by_workspace(workspace_id).join(RegistryApp, RegistryApp.id == RegistryAppVersion.app_id).where(
+        base = (select(MarketplaceSubmission, RegistryAppVersion)
+                .join(RegistryAppVersion, RegistryAppVersion.id == MarketplaceSubmission.version_id))
+        if not settings.CENTRAL_MARKETPLACE_ENABLED:
+            base = base.where(MarketplaceSubmission.workspace_id == workspace_id)
+        query = base.join(RegistryApp, RegistryApp.id == RegistryAppVersion.app_id).where(
             RegistryApp.publisher_id == publisher_id, MarketplaceSubmission.submitted_by == actor.id,
         )
         if before is not None:
@@ -144,6 +170,8 @@ class MarketplaceService:
         return (await self.db.execute(query.order_by(MarketplaceSubmission.id.desc()).limit(limit))).all()
 
     async def review(self, actor: User, workspace_id: UUID, submission_id: UUID, payload: SubmissionReview):
+        if settings.CENTRAL_MARKETPLACE_ENABLED:
+            raise HTTPException(403, "Only VOID Control can review marketplace submissions.")
         await self.registry.require_workspace_manager(actor, workspace_id)
         if not actor.is_email_verified:
             raise HTTPException(status_code=403, detail="A verified reviewer is required.")
@@ -183,6 +211,51 @@ class MarketplaceService:
         submission.status = payload.decision
         submission.reviewed_at = datetime.now(timezone.utc)
         submission.reviewed_by = actor.id
+        submission.review_note = payload.review_note
+        await self.db.flush()
+        return submission, release
+
+    async def review_globally(self, reviewer: str, submission_id: UUID, payload: SubmissionReview):
+        release = await self.db.scalar(select(RegistryAppVersion).join(
+            MarketplaceSubmission, MarketplaceSubmission.version_id == RegistryAppVersion.id,
+        ).where(MarketplaceSubmission.id == submission_id).with_for_update(of=RegistryAppVersion))
+        if release is None:
+            raise HTTPException(404, "Submission not found.")
+        submission = await self.db.scalar(select(MarketplaceSubmission).where(
+            MarketplaceSubmission.id == submission_id,
+        ).with_for_update())
+        if submission.artifact_digest != payload.artifact_digest:
+            raise HTTPException(409, "The review digest does not match the submitted artifact.")
+        if submission.status != "pending":
+            if (submission.status, submission.control_reviewer, submission.review_note) == (
+                payload.decision, reviewer, payload.review_note,
+            ):
+                return submission, release
+            raise HTTPException(409, "This submission has already been reviewed.")
+        if payload.decision == "approved":
+            existing = await self.db.scalar(select(MarketplaceSubmission.id).where(
+                MarketplaceSubmission.version_id == release.id, MarketplaceSubmission.control_reviewer.is_not(None),
+                MarketplaceSubmission.status == "approved",
+            ))
+            if existing:
+                raise HTTPException(409, "This release is already published.")
+            publisher = await self.db.scalar(select(User).join(AppPublisher, AppPublisher.owner_id == User.id)
+                .join(RegistryApp, RegistryApp.publisher_id == AppPublisher.id).where(
+                    RegistryApp.id == release.app_id, User.id == submission.submitted_by, User.is_active.is_(True),
+                    User.is_private_member.is_(False), User.is_email_verified.is_(True), User.developer_enabled.is_(True),
+                ))
+            if publisher is None:
+                raise HTTPException(409, "The original publisher is no longer eligible.")
+            link = await self.db.scalar(select(PublisherRepository).where(
+                PublisherRepository.app_key == release.manifest["id"], PublisherRepository.repository == submission.repository,
+            ))
+            if link is None:
+                raise HTTPException(409, "The publisher must link the source repository.")
+            self._check_repository_id(submission.repository_id, link.repository_id)
+            await self._artifact(release.id, submission.artifact_digest, lock=True)
+        submission.status = payload.decision
+        submission.control_reviewer = reviewer
+        submission.reviewed_at = datetime.now(timezone.utc)
         submission.review_note = payload.review_note
         await self.db.flush()
         return submission, release

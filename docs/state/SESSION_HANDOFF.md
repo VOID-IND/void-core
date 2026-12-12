@@ -1,5 +1,10 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Central marketplace review · 2026-12-12
+
+- VOID Control source lives in `VOID-IND/void-control`. Production flags move app approval away from workspace roles. Existing apps retain their installations, and only centrally approved releases are discoverable globally.
+- Migration `0026_central_marketplace` adds developer preferences, global review evidence and server-side Control session state. The separate admin must enroll an authenticator and choose a password before any review. [Control rollout](../decisions/0026-central-marketplace-control.md)
+
 ## Workspace Market and My Apps · 2026-12-12
 
 - Market has workspace search and per-app detail routes. My Apps lists current installations and launch links. Production publishing still requires a mapped private repository and separate reviewer. Canvas `0.3.0` source is in `VOID-IND/orbit-canvas`. [Market ADR](../decisions/0025-workspace-market-experience.md)

@@ -22,6 +22,7 @@ from src.models.app_registry import (
     WorkspaceInstallationEvent,
 )
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord
+from src.models.marketplace import MarketplaceSubmission
 from src.models.user import User
 from src.schemas.app_registry import (
     PublisherCreate,
@@ -45,6 +46,8 @@ class AppRegistryService:
     def _require_publisher_account(actor: User) -> None:
         if not actor.is_email_verified or actor.is_private_member:
             raise HTTPException(status_code=403, detail="A verified standard account is required for publishing.")
+        if settings.CENTRAL_MARKETPLACE_ENABLED and not actor.developer_enabled:
+            raise HTTPException(status_code=403, detail="Enable developer access in Settings & CapBAC.")
 
     async def _owned_publisher(self, actor: User, publisher_id: UUID) -> AppPublisher:
         self._require_publisher_account(actor)
@@ -150,7 +153,7 @@ class AppRegistryService:
         await self._owned_publisher(actor, publisher_id)
         await self.auth.assert_capability(actor, workspace_id, "workspace.read")
         release = await self._publisher_release(publisher_id, version_id)
-        if settings.marketplace_available:
+        if settings.marketplace_available or settings.CENTRAL_MARKETPLACE_ENABLED:
             raise HTTPException(status_code=409, detail="New offers require marketplace approval.")
         offer = await self.record_offer(workspace_id, version_id, actor.id)
         artifact = await self.db.scalar(
@@ -158,7 +161,7 @@ class AppRegistryService:
         )
         return offer, release, artifact
 
-    async def record_offer(self, workspace_id: UUID, version_id: UUID, offered_by: UUID) -> WorkspaceAppOffer:
+    async def record_offer(self, workspace_id: UUID, version_id: UUID, offered_by: UUID | None) -> WorkspaceAppOffer:
         """Create the offer after the calling workflow has authorized it."""
         await self.db.execute(
             insert(WorkspaceAppOffer)
@@ -231,6 +234,14 @@ class AppRegistryService:
         )
         if browse:
             query = query.where(RegistryAppArtifact.id.is_not(None), RegistryAppArtifact.revoked_at.is_(None))
+        if settings.CENTRAL_MARKETPLACE_ENABLED:
+            # Existing installs retain their management metadata. New catalog entries come from Control.
+            current = select(WorkspaceAppInstallation.id).where(
+                WorkspaceAppInstallation.workspace_id == workspace_id,
+                WorkspaceAppInstallation.version_id == WorkspaceAppOffer.version_id,
+                WorkspaceAppInstallation.status != "revoked",
+            ).exists()
+            query = query.where(current)
         if before is not None:
             query = query.where(WorkspaceAppOffer.id < before)
         rows = await self.db.execute(query.order_by(WorkspaceAppOffer.id.desc()).limit(limit))
@@ -245,6 +256,11 @@ class AppRegistryService:
             raise HTTPException(404, "Workspace offer not found.")
         if offer.withdrawn_at is not None:
             return
+        if settings.CENTRAL_MARKETPLACE_ENABLED and await self.db.scalar(select(MarketplaceSubmission.id).where(
+            MarketplaceSubmission.version_id == offer.version_id, MarketplaceSubmission.status == "approved",
+            MarketplaceSubmission.control_reviewer.is_not(None),
+        )):
+            raise HTTPException(409, "A workspace cannot withdraw a published market release.")
         installed = await self.db.scalar(select(WorkspaceAppInstallation.id).where(
             WorkspaceAppInstallation.workspace_id == workspace_id,
             WorkspaceAppInstallation.version_id == offer.version_id,
@@ -255,6 +271,21 @@ class AppRegistryService:
         offer.withdrawn_at = datetime.now(timezone.utc)
 
     async def _offered_release(self, workspace_id: UUID, payload: ReleaseTarget) -> RegistryAppVersion:
+        approval = None
+        if settings.CENTRAL_MARKETPLACE_ENABLED:
+            approval = await self.db.scalar(select(MarketplaceSubmission.id).where(
+                MarketplaceSubmission.version_id == payload.version_id,
+                MarketplaceSubmission.status == "approved", MarketplaceSubmission.control_reviewer.is_not(None),
+                MarketplaceSubmission.artifact_digest == payload.artifact_digest,
+            ))
+            if approval is None:
+                current = await self.db.scalar(select(WorkspaceAppInstallation.id).where(
+                    WorkspaceAppInstallation.workspace_id == workspace_id,
+                    WorkspaceAppInstallation.version_id == payload.version_id,
+                    WorkspaceAppInstallation.status != "revoked",
+                ))
+                if current is None:
+                    raise HTTPException(404, "This release has not been published by VOID Control.")
         release = await self.db.scalar(
             select(RegistryAppVersion)
             .join(WorkspaceAppOffer, WorkspaceAppOffer.version_id == RegistryAppVersion.id)
@@ -262,11 +293,31 @@ class AppRegistryService:
                    WorkspaceAppOffer.withdrawn_at.is_(None))
             .with_for_update(read=True, of=WorkspaceAppOffer)
         )
+        if release is None and approval is not None:
+            offer = await self.record_offer(workspace_id, payload.version_id, None)
+            if offer.withdrawn_at is None:
+                release = await self.db.get(RegistryAppVersion, payload.version_id)
         if release is None:
             raise HTTPException(status_code=404, detail="No offer for this version in the workspace.")
         if release.manifest_digest != payload.manifest_digest:
             raise HTTPException(status_code=409, detail="Manifest digest does not match the offered release.")
         return release
+
+    async def list_publications(self, actor: User, workspace_id: UUID, before: UUID | None, limit: int):
+        await self.auth.assert_capability(actor, workspace_id, "workspace.read")
+        if not settings.CENTRAL_MARKETPLACE_ENABLED:
+            return []
+        statement = (
+            select(MarketplaceSubmission, RegistryAppVersion, RegistryAppArtifact)
+            .join(RegistryAppVersion, RegistryAppVersion.id == MarketplaceSubmission.version_id)
+            .join(RegistryAppArtifact, and_(RegistryAppArtifact.version_id == MarketplaceSubmission.version_id,
+                                           RegistryAppArtifact.digest == MarketplaceSubmission.artifact_digest))
+            .where(MarketplaceSubmission.status == "approved", MarketplaceSubmission.control_reviewer.is_not(None),
+                   RegistryAppArtifact.revoked_at.is_(None))
+        )
+        if before is not None:
+            statement = statement.where(MarketplaceSubmission.id < before)
+        return (await self.db.execute(statement.order_by(MarketplaceSubmission.id.desc()).limit(limit))).all()
 
     async def _verified_artifact(self, payload: ReleaseTarget) -> RegistryAppArtifact:
         artifact = await self.db.scalar(

@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from src.core.config import settings
 from src.models.developer_portal import PublisherRepository
 from src.models.user import User
 from src.schemas.developer_portal import RepositoryLinkCreate
@@ -17,7 +18,7 @@ from src.services.app_artifact import read_package_manifest
 from src.services.app_registry_service import AppRegistryService
 from src.services.github_build import BuildProvenance
 from src.services.github_marketplace import GitHubSourceVerifier, GitHubUnavailable
-from src.services.marketplace import MarketplaceService, require_marketplace_repository
+from src.services.marketplace import MarketplaceService, operator_repository, require_marketplace_repository
 
 
 class DeveloperPortal:
@@ -31,9 +32,15 @@ class DeveloperPortal:
         publisher = await self.registry._owned_publisher(actor, publisher_id)
         if payload.app_key.split(".", 1)[0] != publisher.namespace:
             raise HTTPException(status_code=403, detail="The app must use your publisher namespace.")
-        require_marketplace_repository(payload.app_key, payload.repository)
         try:
-            repository_id = await self.source.repository_id(payload.repository)
+            if operator_repository(payload.app_key, payload.repository):
+                repository_id = await self.source.repository_id(payload.repository)
+            elif (settings.CENTRAL_MARKETPLACE_ENABLED and not payload.repository.startswith("void-ind/")
+                  and payload.repository not in {value.lower() for value in settings.MARKETPLACE_GITHUB_REPOSITORIES.values()}
+                  and payload.app_key not in settings.MARKETPLACE_GITHUB_REPOSITORIES):
+                repository_id = await self.source.prove_public_repository(payload.repository, payload.app_key, str(publisher_id))
+            else:
+                require_marketplace_repository(payload.app_key, payload.repository)
         except GitHubUnavailable as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         link = await self.db.scalar(
@@ -61,7 +68,7 @@ class DeveloperPortal:
         return list(await self.db.scalars(query.order_by(PublisherRepository.id.desc()).limit(limit)))
 
     async def authorize_release_link(
-        self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID,
+        self, actor: User, publisher_id: UUID, link_id: UUID, workspace_id: UUID, *, for_build: bool = False,
     ) -> PublisherRepository:
         await self.registry._owned_publisher(actor, publisher_id)
         await self.registry.auth.assert_capability(actor, workspace_id, "workspace.read")
@@ -70,7 +77,8 @@ class DeveloperPortal:
         ))
         if link is None:
             raise HTTPException(status_code=404, detail="Repository link not found.")
-        require_marketplace_repository(link.app_key, link.repository)
+        if not settings.CENTRAL_MARKETPLACE_ENABLED or for_build:
+            require_marketplace_repository(link.app_key, link.repository)
         return link
 
     async def submit(

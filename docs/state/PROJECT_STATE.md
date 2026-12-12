@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Central marketplace review · 2026-12-12
+
+- Developer opt-in is separate from workspace roles. A locked-down Control application reviews the exact verified artifact and can publish it globally. Each workspace independently approves installation. [Central review ADR](../decisions/0026-central-marketplace-control.md)
+
 ## Workspace Market and My Apps · 2026-12-12
 
 - The dashboard Market offers searchable workspace listings and app detail pages. My Apps hosts installed modules and lifecycle controls. Reinstall creates fresh storage. Workspace managers can withdraw an uninstalled release from their Market without deleting registry history. [Market ADR](../decisions/0025-workspace-market-experience.md)

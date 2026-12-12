@@ -9,6 +9,7 @@ import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
+import { centralMarketplaceEnabled, developerPortalEnabled } from "@/components/extensions/extension-client";
 
 interface ResourceGrantItem {
   id: string;
@@ -31,7 +32,9 @@ interface CapbacSnapshot {
 
 export default function SettingsCapbacPage() {
   const router = useRouter();
-  const { activeWorkspace, refreshWorkspaces, loading: wsLoading } = useWorkspace();
+  const { activeWorkspace, user, refreshWorkspaces, setDeveloperPreference, loading: wsLoading } = useWorkspace();
+  const [developerBusy, setDeveloperBusy] = useState(false);
+  const [developerError, setDeveloperError] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [timezone, setTimezone] = useState("UTC");
@@ -138,6 +141,27 @@ export default function SettingsCapbacPage() {
           {activeWorkspace.name} · Capability-Based Access Control &amp; Workspace Configuration
         </p>
       </div>
+
+      {centralMarketplaceEnabled && developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
+        <section aria-labelledby="developer-settings" className="rounded-lg border border-border-primary bg-surface-primary p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-lg space-y-1">
+              <h2 id="developer-settings" className="text-sm font-semibold">Become a developer</h2>
+              <p className="text-xs text-text-secondary">Create publishers, connect GitHub repositories, and submit apps to VOID Control for review.</p>
+            </div>
+            <Button role="switch" aria-label="Become a developer" aria-checked={Boolean(user.developer_enabled)}
+              variant={user.developer_enabled ? "primary" : "secondary"} disabled={developerBusy}
+              onClick={async () => {
+                setDeveloperBusy(true);
+                setDeveloperError("");
+                try { await setDeveloperPreference(!user.developer_enabled); }
+                catch (error) { setDeveloperError(error instanceof Error ? error.message : "Developer access could not be changed."); }
+                finally { setDeveloperBusy(false); }
+              }}>{user.developer_enabled ? "On" : "Off"}</Button>
+          </div>
+          {developerError && <p role="alert" className="mt-3 text-xs text-semantic-danger">{developerError}</p>}
+        </section>
+      )}
 
       {/* Workspace Settings Card */}
       <form

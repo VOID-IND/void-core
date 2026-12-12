@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { marketEnabled, privateMarketplaceEnabled } from "./extension-client";
+import { centralMarketplaceEnabled, marketEnabled, privateMarketplaceEnabled } from "./extension-client";
 import { MarketplaceReviews } from "./marketplace-reviews";
 import { WorkspaceAppCatalog } from "./workspace-app-catalog";
 import { useWorkspace } from "@/components/providers/workspace-provider";
@@ -27,7 +27,9 @@ export function WorkspaceMarket({ appKey }: { appKey?: string }) {
       )}
       <WorkspaceAppCatalog key={`${activeWorkspace.id}/${appKey ?? ""}`} workspaceId={activeWorkspace.id}
         view={appKey ? "details" : "market"} appKey={appKey} canManage={canManage} />
-      {!appKey && canManage && privateMarketplaceEnabled && <MarketplaceReviews workspaceId={activeWorkspace.id} actorId={user.id} />}
+      {!appKey && canManage && privateMarketplaceEnabled && !centralMarketplaceEnabled && (
+        <MarketplaceReviews workspaceId={activeWorkspace.id} actorId={user.id} />
+      )}
     </div>
   );
 }

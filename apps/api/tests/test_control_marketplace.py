@@ -1,0 +1,89 @@
+import base64
+import time
+
+import pytest
+from pydantic import SecretStr
+
+from src.api.v1.control import _totp
+from src.core.config import settings
+from src.core.security import hash_password
+from test_app_registry import data, registry, session_headers
+from test_developer_portal import portal
+
+pytestmark = pytest.mark.asyncio
+BASE = "/api/v1/control"
+KEY = "test-control-server-key-used-only-with-isolated-postgres"
+SECRET = b"test authentication data for local integration"
+
+
+@pytest.fixture
+def control(monkeypatch):
+    monkeypatch.setattr(settings, "CENTRAL_MARKETPLACE_ENABLED", True)
+    monkeypatch.setattr(settings, "CONTROL_SERVICE_KEY", SecretStr(KEY))
+    monkeypatch.setattr(settings, "CONTROL_ADMIN_EMAIL", "operator@example.test")
+    monkeypatch.setattr(settings, "CONTROL_ADMIN_PASSWORD_HASH", SecretStr(hash_password("separate test password")))
+    monkeypatch.setattr(settings, "CONTROL_ADMIN_TOTP_SECRET", SecretStr(base64.b32encode(SECRET).decode()))
+    return {"X-Void-Control-Key": KEY}
+
+
+def login_payload():
+    return {
+        "email": "operator@example.test", "password": "separate test password",
+        "code": _totp(SECRET, int(time.time()) // 30),
+    }
+
+
+async def test_control_requires_separate_session_rejects_totp_replay_and_revokes_logout(registry, control):
+    client = registry.client
+    assert (await client.get(f"{BASE}/submissions", headers=session_headers(registry.administrator))).status_code == 401
+    assert (await client.post(f"{BASE}/session", headers={**control, "Origin": "https://foreign.example"},
+                             json=login_payload())).status_code == 401
+    auth = data(await client.post(f"{BASE}/session", headers=control, json=login_payload()))
+    headers = {**control, "X-Void-Control-Session": auth["session"]}
+    assert data(await client.get(f"{BASE}/submissions", headers=headers)) == []
+    assert (await client.post(f"{BASE}/session", headers=control, json=login_payload())).status_code == 401
+    assert data(await client.delete(f"{BASE}/session", headers=headers))
+    assert (await client.get(f"{BASE}/submissions", headers=headers)).status_code == 401
+
+
+async def test_control_lockout_is_persistent(registry, control):
+    client = registry.client
+    for _ in range(5):
+        response = await client.post(f"{BASE}/session", headers=control,
+                                     json={**login_payload(), "password": "wrong"})
+        assert response.status_code == 401
+    assert (await client.post(f"{BASE}/session", headers=control, json=login_payload())).status_code == 429
+
+
+async def test_only_control_can_publish_and_second_workspace_can_install(portal, control):
+    reg = portal.registry
+    client = reg.client
+    url = "/api/v1/auth/me/developer"
+    assert (await client.put(url, headers=session_headers(reg.private_member), json={"enabled": True})).status_code == 403
+    assert (await portal.link()).status_code == 403
+    assert data(await client.put(url, headers=session_headers(reg.publisher), json={"enabled": True}))["developer_enabled"]
+    link = data(await portal.link(), 201)
+    submission = data(await portal.submit(link), 201)
+    payload = {"decision": "approved", "artifact_digest": submission["artifact_digest"]}
+    old = f"/api/v1/marketplace/workspaces/{reg.workspace.id}/submissions/{submission['id']}/review"
+    assert (await client.post(old, headers=session_headers(reg.administrator), json=payload)).status_code == 403
+    second = session_headers(reg.second_owner)
+    market = reg.workspace_path(reg.second_workspace, "publications")
+    assert data(await client.get(market, headers=second)) == []
+
+    auth = data(await client.post(f"{BASE}/session", headers=control, json=login_payload()))
+    headers = {**control, "X-Void-Control-Session": auth["session"]}
+    (pending,) = data(await client.get(f"{BASE}/submissions", headers=headers))
+    assert pending["id"] == submission["id"]
+    endpoint = f"{BASE}/submissions/{submission['id']}/review"
+    assert (await client.post(endpoint, headers=headers, json={**payload, "artifact_digest": "0" * 64})).status_code == 409
+    assert data(await client.post(endpoint, headers=headers, json=payload))["status"] == "approved"
+
+    (offer,) = data(await client.get(market, headers=second))
+    version = offer["version"]
+    install = {"version_id": version["id"], "manifest_digest": version["manifest_digest"],
+               "artifact_digest": offer["artifact"]["digest"],
+               "approved_scopes": version["manifest"]["permissions"]["scopes"], "consent": "approve"}
+    assert data(await client.post(reg.workspace_path(reg.second_workspace, "installations"),
+                                  headers=second, json=install))["status"] == "active"
+    assert (await client.get(market, headers=session_headers(reg.member))).status_code == 403

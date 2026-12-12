@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceItem } from "@/components/providers/workspace-provider";
-import { extensionRequest, githubBuildsEnabled } from "./extension-client";
+import { centralMarketplaceEnabled, extensionRequest, githubBuildsEnabled } from "./extension-client";
 import { BuildAttemptLogs } from "./publisher-build-logs";
 
 type Publisher = { id: string; name: string; slug: string; namespace: string };
@@ -182,8 +182,15 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
       {(error || repositories.isError) && <p role="alert" className="text-sm text-semantic-danger">{error || repositories.error?.message}</p>}
       {feedback && <p role="status" className="text-sm text-text-primary">{feedback}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="GitHub repositories" className={panel}>
+        <section id="repositories" aria-label="GitHub repositories" className={panel}>
           <h2 className="text-base font-semibold">GitHub repositories</h2>
+          {centralMarketplaceEnabled && <details className="text-sm text-text-secondary">
+            <summary className="cursor-pointer">Verify a public repository</summary>
+            <p className="mt-2">Commit a root <code>void-publisher.json</code> on the default branch with your app ID and publisher ID before linking. Private repositories require operator approval.</p>
+            <pre className="mt-2 whitespace-pre-wrap break-all rounded-md border border-border-primary p-2 text-xs">
+              {JSON.stringify({app_id: `${publisher.namespace}.app-name`, publisher_id: publisher.id}, null, 2)}
+            </pre>
+          </details>}
           {repositories.isPending && <p role="status" className="text-sm text-text-secondary">Loading links…</p>}
           {links.length > 0 && (
             <ul className="divide-y divide-border-subtle">
@@ -206,7 +213,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
             <Button size="sm" type="submit" disabled={busy}>Link repository</Button>
           </form>
         </section>
-        <section aria-label="Submit a release" className={panel}>
+        <section id="submit-release" aria-label="Submit a release" className={panel}>
           <h2 className="text-base font-semibold">Submit a release</h2>
           {!selected ? <p className="text-sm text-text-secondary">Link an approved repository to submit a release.</p> : (
             <form onSubmit={submitRelease} className="space-y-3">
@@ -295,7 +302,7 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
             onClick={() => void builds.fetchNextPage()}>Load older builds</Button>}
         </section>
       )}
-      <section aria-label="Release history" className={panel}>
+      <section id="release-history" aria-label="Release history" className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Release history</h2>
           <Button size="sm" variant="secondary" disabled={releases.isFetching} onClick={() => void releases.refetch()}>Refresh status</Button>
@@ -368,7 +375,9 @@ export function PublisherDashboard({ actorId, workspace }: { actorId: string; wo
     <div className="min-w-0 space-y-5">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Developer portal</h1>
-        <p className="text-sm text-text-secondary">Review workspace · {workspace.name}</p>
+        <p className="text-sm text-text-secondary">
+          {centralMarketplaceEnabled ? "Submit verified releases to VOID Control." : `Review workspace · ${workspace.name}`}
+        </p>
       </header>
       {publishers.isPending && <p role="status" className="text-sm text-text-secondary">Loading publishers…</p>}
       {publishers.isError && <p role="alert" className="text-sm text-semantic-danger">{publishers.error.message}</p>}

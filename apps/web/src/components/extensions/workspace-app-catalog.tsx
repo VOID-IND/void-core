@@ -7,11 +7,12 @@ import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Box, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { extensionRequest, marketAppHref, moduleHref, useHostedModules } from "./extension-client";
+import { centralMarketplaceEnabled, extensionRequest, marketAppHref, moduleHref, useHostedModules } from "./extension-client";
 
 type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read";
 type Offer = {
   id: string;
+  is_public?: boolean;
   version: {
     id: string; app_id: string; version: string; manifest_digest: string;
     manifest: {
@@ -74,11 +75,12 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
   const catalog = useQuery({
     queryKey: [...key, canManage],
     queryFn: async () => {
-      const [offers, installations] = await Promise.all([
+      const [offers, installations, publications] = await Promise.all([
         listAll<Offer>(`${path}/${canManage ? "offers" : "market"}`),
         canManage ? listAll<Installation>(`${path}/installations`) : Promise.resolve([]),
+        centralMarketplaceEnabled ? listAll<Offer>(`${path}/publications`) : Promise.resolve([]),
       ]);
-      return { offers, installations };
+      return { offers: [...new Map([...offers, ...publications].map((offer) => [offer.version.id, offer])).values()], installations };
     },
     retry: false,
   });
@@ -98,12 +100,13 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
     }
   }
   const terms = search.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  const entries = [...apps.values()].filter(({ version, artifact }) => {
+  const entries = [...apps.values()].filter(({ version, artifact, is_public }) => {
     const { manifest } = version;
     if (view === "details") return manifest.id === appKey;
     if (view === "library") return installations.has(version.app_id);
     const keywords = [manifest.name, manifest.id, manifest.publisher, manifest.description].join(" ").toLocaleLowerCase();
-    return artifact && !artifact.revoked_at && terms.every((term) => keywords.includes(term));
+    return (!centralMarketplaceEnabled || is_public) && artifact && !artifact.revoked_at &&
+      terms.every((term) => keywords.includes(term));
   }).sort((a, b) => a.version.manifest.name.localeCompare(b.version.manifest.name));
 
   async function apply(route: string, data: object, success: string) {
@@ -273,7 +276,7 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
                 )}
                 {installed && state !== "revoked" && <Button size="sm" variant="ghost" disabled={busy}
                   onClick={() => { setError(""); setAction({ type: "uninstall", name: manifest.name, installation: installed }); }}>Uninstall</Button>}
-                {view === "details" && !installed && <Button size="sm" variant="ghost" disabled={busy}
+                {view === "details" && !installed && !offer.is_public && <Button size="sm" variant="ghost" disabled={busy}
                   onClick={() => { setError(""); setAction({ type: "withdraw", offer }); }}>Remove listing</Button>}
                 </>}
                 {!canManage && <p className="text-sm text-text-secondary">A workspace manager can install this app.</p>}

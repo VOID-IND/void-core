@@ -1,7 +1,12 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, StrictBool
+
+
+class DeveloperPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
 
 
 class UserProfileUpdate(BaseModel):
@@ -24,6 +29,7 @@ class UserResponse(BaseModel):
     avatar_url: Optional[str] = None
     is_private_member: bool
     is_email_verified: bool
+    developer_enabled: bool = False
     scoped_workspace_id: Optional[uuid.UUID] = None
     auth_provider: Optional[str] = None
     occupation: Optional[str] = None

@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from src.core.database import get_db
 from src.core.security import generate_secure_token, hash_token_sha256
-from src.api.deps import get_auth_service, get_current_user
+from src.api.deps import get_auth_service, get_current_access_user, get_current_user
 from src.models.user import User, AuthIdentity
 from src.models.user_preference import UserPreference
 from src.models.api_token import UserApiToken
-from src.schemas.user import UserResponse, UserProfileUpdate
+from src.schemas.user import DeveloperPreference, UserResponse, UserProfileUpdate
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.auth import (
@@ -253,6 +253,19 @@ async def update_me(
         else:
             setattr(current_user, field, value)
 
+    await db.flush()
+    return ResponseEnvelope(data=await _build_user_response(current_user, db))
+
+
+@router.put("/me/developer", response_model=ResponseEnvelope[UserResponse])
+async def set_developer_preference(
+    payload: DeveloperPreference,
+    current_user: Annotated[User, Depends(get_current_access_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    if current_user.is_private_member or not current_user.is_email_verified:
+        raise HTTPException(403, "A verified standard VOID account is required.")
+    current_user.developer_enabled = payload.enabled
     await db.flush()
     return ResponseEnvelope(data=await _build_user_response(current_user, db))
 

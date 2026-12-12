@@ -42,13 +42,14 @@ def _object_sha(value: object) -> str:
 
 
 class GitHubSourceVerifier:
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, transport: httpx.AsyncBaseTransport | None = None, *, use_token: bool = True):
         self.transport = transport
+        self.use_token = use_token
 
     def _client(self) -> httpx.AsyncClient:
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         token = settings.MARKETPLACE_GITHUB_TOKEN
-        if token:
+        if token and self.use_token:
             headers["Authorization"] = f"Bearer {token.get_secret_value()}"
         return httpx.AsyncClient(
             base_url=GITHUB_API, headers=headers, follow_redirects=False,
@@ -61,6 +62,24 @@ class GitHubSourceVerifier:
                 return await self._repository_id(client, repository)
         except (TimeoutError, httpx.HTTPError) as exc:
             raise GitHubUnavailable("Could not verify repository identity with GitHub.") from exc
+
+    async def prove_public_repository(self, repository: str, app_key: str, publisher_id: str) -> int:
+        """A public source must demonstrate write access without private GitHub credentials."""
+        source = GitHubSourceVerifier(self.transport, use_token=False)
+        try:
+            async with asyncio.timeout(10), source._client() as client:
+                identity = await source._repository_id(client, repository)
+                proof = await source._read(client, f"/repos/{repository}/contents/void-publisher.json", 16_384)
+                if proof.get("type") != "file" or proof.get("encoding") != "base64" or proof.get("size", 4097) > 4096:
+                    raise GitHubUnavailable("The repository proof must be a small regular file.")
+                raw = b64decode("".join(proof.get("content", "").split()), validate=True)
+                if json.loads(raw) != {"app_id": app_key, "publisher_id": publisher_id}:
+                    raise GitHubUnavailable("The repository proof does not match this publisher.")
+                return identity
+        except (TypeError, AttributeError, TimeoutError, httpx.HTTPError, UnicodeError, ValueError, RecursionError) as exc:
+            if isinstance(exc, GitHubUnavailable):
+                raise
+            raise GitHubUnavailable("Could not verify the public repository proof.") from exc
 
     async def verify(self, repository: str, commit: str, package: bytes) -> int:
         try:

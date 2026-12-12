@@ -11,6 +11,7 @@ export interface UserProfile {
   avatar_url?: string;
   is_private_member: boolean;
   is_email_verified: boolean;
+  developer_enabled?: boolean;
   scoped_workspace_id?: string;
   auth_provider?: string;
   occupation?: string;
@@ -44,6 +45,7 @@ interface WorkspaceContextValue {
   loading: boolean;
   setActiveWorkspaceId: (id: string) => void;
   refreshWorkspaces: () => Promise<void>;
+  setDeveloperPreference: (enabled: boolean) => Promise<void>;
   signOut: () => void;
 }
 
@@ -136,6 +138,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         loading,
         setActiveWorkspaceId,
         refreshWorkspaces: loadContext,
+        setDeveloperPreference: async (enabled) => {
+          const result = await ApiClient.request<UserProfile>("/auth/me/developer", {
+            method: "PUT", body: JSON.stringify({ enabled }),
+          });
+          if (!result.success || !result.data) throw new Error(result.error?.message ?? "Developer access could not be changed.");
+          setUser(result.data);
+        },
         signOut,
       }}
     >

@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.app_registry import RegistryRecord
@@ -19,6 +19,8 @@ class MarketplaceSubmission(Base, RegistryRecord):
         ),
         UniqueConstraint("workspace_id", "version_id", name="uq_marketplace_workspace_version"),
         Index("ix_marketplace_workspace_status_id", "workspace_id", "status", "id"),
+        Index("uq_marketplace_global_release", "version_id", unique=True,
+              postgresql_where=text("status = 'approved' AND control_reviewer IS NOT NULL")),
         CheckConstraint(
             "(build_tree_sha IS NULL AND build_runner IS NULL) OR "
             "(build_tree_sha IS NOT NULL AND build_tree_sha ~ '^[a-f0-9]{40}$' AND build_runner IS NOT NULL)",
@@ -44,3 +46,15 @@ class MarketplaceSubmission(Base, RegistryRecord):
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str | None] = mapped_column(String(1000))
+    control_reviewer: Mapped[str | None] = mapped_column(String(254))
+
+
+class ControlAdminState(Base):
+    __tablename__ = "control_admin_state"
+
+    account: Mapped[str] = mapped_column(String(254), primary_key=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    lock_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    totp_counter: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    session_hash: Mapped[str | None] = mapped_column(String(64))
+    session_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

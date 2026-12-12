@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
+import { centralMarketplaceEnabled, developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
@@ -714,7 +714,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       <Bot className="w-4 h-4 text-text-muted" />
                       <span>Void Agent</span>
                     </Link>
-                    {developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
+                    {!centralMarketplaceEnabled && developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
                       <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
                         <Code2 aria-hidden className="w-4 h-4 text-text-muted" />
                         <span>Developer portal</span>
@@ -727,6 +727,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   </div>
                 )}
               </div>
+
+              {centralMarketplaceEnabled && developerPortalEnabled && user?.developer_enabled && user.is_email_verified && !user.is_private_member && (
+                <div>
+                  <div className="mb-2 px-2 text-sm font-semibold tracking-wide text-text-primary">Developer</div>
+                  <div className="space-y-0.5">
+                    <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
+                      <Code2 aria-hidden className="size-4 text-text-muted" /> Publisher overview
+                    </Link>
+                    <Link href="/dashboard/developer#repositories" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">GitHub repositories</Link>
+                    <Link href="/dashboard/developer#submit-release" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">Submit release</Link>
+                    <Link href="/dashboard/developer#release-history" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">Release history</Link>
+                  </div>
+                </div>
+              )}
 
               {/* Workspace Scope */}
               <div>

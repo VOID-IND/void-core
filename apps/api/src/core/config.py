@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     HOSTED_BUILD_WORKER_ENABLED: bool = False
     MARKETPLACE_GITHUB_REPOSITORIES: dict[str, str] = Field(default_factory=dict)
     MARKETPLACE_GITHUB_TOKEN: SecretStr | None = None
+    CENTRAL_MARKETPLACE_ENABLED: bool = False
+    CONTROL_SERVICE_KEY: SecretStr | None = None
+    CONTROL_ADMIN_EMAIL: str = ""
+    CONTROL_ADMIN_PASSWORD_HASH: SecretStr | None = None
+    CONTROL_ADMIN_TOTP_SECRET: SecretStr | None = None
 
     @property
     def local_extension_platform(self) -> bool:
