@@ -5,7 +5,7 @@
   "namespace": "orbit",
   "name": "ORBIT Canvas",
   "description": "Create and revisit whiteboards in your workspace and projects.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "platformApi": {
     "minimum": "1.0.0",
     "maximumExclusive": "2.0.0"
@@ -24,11 +24,41 @@
       "entry": "ui/canvas.json"
     }
   ],
+  "knowledgeProviders": [
+    {
+      "id": "workspace-whiteboards",
+      "title": "Workspace whiteboards",
+      "collection": "whiteboards",
+      "retrieval": {
+        "version": 1,
+        "kind": "storage.collection",
+        "moduleId": "workspace-canvas",
+        "titleField": "title",
+        "textField": "elements",
+        "listItemField": "text"
+      }
+    },
+    {
+      "id": "project-whiteboards",
+      "title": "Project whiteboards",
+      "collection": "whiteboards",
+      "retrieval": {
+        "version": 1,
+        "kind": "storage.collection",
+        "moduleId": "project-canvas",
+        "titleField": "title",
+        "textField": "elements",
+        "listItemField": "text"
+      }
+    }
+  ],
   "permissions": {
     "scopes": [
       "projects:read",
       "storage:read",
-      "storage:write"
+      "storage:write",
+      "knowledge:read",
+      "intelligence:read"
     ]
   },
   "runtime": {

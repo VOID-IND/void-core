@@ -2,6 +2,8 @@ import uuid
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
+from src.schemas.extension_knowledge import KnowledgeCitation
+
 
 class GeminiModelInfo(BaseModel):
     id: str
@@ -61,3 +63,5 @@ class AiChatResponse(BaseModel):
     model: str
     used_rag: bool
     context_summary: Optional[str] = None
+    used_app_knowledge: bool = False
+    citations: list[KnowledgeCitation] = Field(default_factory=list)

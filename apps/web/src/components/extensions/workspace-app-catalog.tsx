@@ -6,12 +6,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { extensionRequest } from "./extension-client";
 
-type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read";
+type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read";
 type Offer = {
   id: string;
   version: {
     id: string; app_id: string; version: string; manifest_digest: string;
-    manifest: { id: string; name: string; publisher: string; description?: string; permissions: { scopes: Scope[] } };
+    manifest: {
+      id: string; name: string; publisher: string; description?: string; permissions: { scopes: Scope[] };
+      knowledgeProviders?: { id: string; title: string; collection: string; retrieval?: object | null }[];
+    };
   };
   artifact: { digest: string; revoked_at: string | null } | null;
 };
@@ -19,7 +22,8 @@ type Installation = {
   id: string; app_id: string; version_id: string; revision: number;
   status: "pending_verification" | "active" | "disabled" | "revoked"; artifact_revoked: boolean;
 };
-type Action = { type: "install"; offer: Offer } | { type: "uninstall"; name: string; installation: Installation };
+type Action = { type: "install"; offer: Offer } | { type: "update"; installation: Installation; offer: Offer } |
+  { type: "uninstall"; name: string; installation: Installation };
 
 const scopeNames: Record<Scope, string> = {
   "workspaces:read": "Read workspace details",
@@ -29,6 +33,7 @@ const scopeNames: Record<Scope, string> = {
   "tools:discover": "List this app’s tools in the workspace catalog",
   "tools:invoke": "Run this app’s declared read-only tools",
   "knowledge:read": "Search this app’s declared knowledge collections",
+  "intelligence:read": "Use eligible records from this app in VOID Intelligence answers",
 };
 
 async function listAll<T extends { id: string }>(path: string) {
@@ -103,12 +108,19 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
   }
 
   function confirm() {
-    if (action?.type === "install" && action.offer.artifact) {
+    if (action && action.type !== "uninstall" && action.offer.artifact) {
       const { version, artifact } = action.offer;
-      void apply(`${path}/installations`, {
+      const release = {
         version_id: version.id, manifest_digest: version.manifest_digest, artifact_digest: artifact.digest,
-        approved_scopes: version.manifest.permissions.scopes, consent: "approve",
-      }, `${version.manifest.name} installed.`);
+      };
+      const approval = { approved_scopes: version.manifest.permissions.scopes, consent: "approve" };
+      if (action.type === "install") {
+        void apply(`${path}/installations`, { ...release, ...approval }, `${version.manifest.name} installed.`);
+      } else {
+        void apply(`${path}/installations/${action.installation.id}/update`, {
+          ...release, expected_revision: action.installation.revision, approval,
+        }, `${version.manifest.name} updated.`);
+      }
     } else if (action?.type === "uninstall") {
       void apply(`${path}/installations/${action.installation.id}/revoke`,
         { expected_revision: action.installation.revision }, `${action.name} uninstalled.`);
@@ -117,7 +129,10 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
 
   let title = "";
   if (action?.type === "install") title = `Install ${action.offer.version.manifest.name}`;
+  if (action?.type === "update") title = `Update ${action.offer.version.manifest.name} to ${action.offer.version.version}`;
   if (action?.type === "uninstall") title = `Uninstall ${action.name}`;
+  const consentOffer = action && action.type !== "uninstall" ? action.offer : null;
+  const knowledge = consentOffer?.version.manifest.knowledgeProviders?.filter((provider) => !!provider.retrieval) ?? [];
 
   return (
     <section aria-label="Application catalog" className="space-y-4">
@@ -132,6 +147,7 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
           const { version } = offer;
           const { manifest } = version;
           const installed = catalog.data?.installations.find((item) => item.app_id === version.app_id);
+          const installedOffer = catalog.data?.offers.find((item) => item.version.id === installed?.version_id);
           const state = installed?.status;
           const label = state === "revoked" ? "Uninstalled" : installed?.artifact_revoked ? "Release revoked" :
             state === "active" ? "Installed" : state === "disabled" ? "Disabled" : undefined;
@@ -147,6 +163,13 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
                 {(!installed || state === "pending_verification") && offer.artifact && !offer.artifact.revoked_at && (
                   <Button size="sm" disabled={busy} onClick={() => { setError(""); setAction({ type: "install", offer }); }}>Install</Button>
                 )}
+                {installed && state === "active" && offer.artifact && !offer.artifact.revoked_at &&
+                  installedOffer && newer(offer, installedOffer) && (
+                    <Button size="sm" disabled={busy}
+                      onClick={() => { setError(""); setAction({ type: "update", offer, installation: installed }); }}>
+                      Review update
+                    </Button>
+                  )}
                 {installed && (state === "active" || state === "disabled") && !installed.artifact_revoked && (
                   <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
                     const enabled = state === "disabled";
@@ -164,17 +187,22 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
       <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open && !busy) { setAction(null); setError(""); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-md border border-border-primary bg-surface-elevated p-5">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-md border border-border-primary bg-surface-elevated p-5">
             <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
             <Dialog.Description className="text-sm text-text-secondary">
-              {action?.type === "install" ? "Review the permissions this app requests for the current workspace." :
+              {consentOffer ? "Review the permissions this release requests for the current workspace." :
                 "This removes the app from this workspace and revokes access to its retained data. Uninstallation is permanent for this installation."}
             </Dialog.Description>
-            {action?.type === "install" && (
+            {consentOffer && (
               <ul aria-label="Required permissions" className="space-y-2">
-                {action.offer.version.manifest.permissions.scopes.map((scope) => (
+                {consentOffer.version.manifest.permissions.scopes.map((scope) => (
                   <li key={scope} className="text-sm text-text-primary">
                     {scopeNames[scope]} <code className="break-words text-xs text-text-secondary">{scope}</code>
+                    {scope === "intelligence:read" && knowledge.length > 0 && (
+                      <ul aria-label="Eligible knowledge collections" className="mt-1 space-y-1 text-xs text-text-secondary">
+                        {knowledge.map((provider) => <li key={provider.id}>{provider.title} · {provider.collection}</li>)}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -183,7 +211,8 @@ export function WorkspaceAppCatalog({ workspaceId }: { workspaceId: string }) {
             <div className="flex flex-wrap justify-end gap-2">
               <Dialog.Close asChild><Button size="sm" variant="secondary" disabled={busy}>Cancel</Button></Dialog.Close>
               <Button size="sm" disabled={busy} variant={action?.type === "uninstall" ? "destructive" : "primary"} onClick={confirm}>
-                {action?.type === "install" ? "Approve and install" : "Uninstall app"}
+                {action?.type === "install" ? "Approve and install" :
+                  action?.type === "update" ? "Approve and update" : "Uninstall app"}
               </Button>
             </div>
           </Dialog.Content>

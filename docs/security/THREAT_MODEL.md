@@ -17,6 +17,8 @@ See the [platform audit](../state/PLATFORM_AUDIT.md#security-findings-and-extens
 
 ## 2. Ingestion Engine Security (SSRF & Prompt Injection)
 
+Application knowledge uses a separate read-only path. The registry verifies the artifact and current consent, and the declarative host resolves the actor's workspace or project record partition. The model receives only bounded, escaped evidence. Citation opens reauthorize the exact record. Application excerpts and sourced replies are excluded from shared caching and automatic prompt-history replay. [Phase 9 threat controls](../decisions/0024-intelligence-application-knowledge.md)
+
 ```mermaid
 flowchart TD
     INPUT["External URL / Document Text"] --> PROMPT_GUARD["Prompt Injection Sanitizer"]

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownViewer } from "@/components/ui/markdown-editor";
+import { KnowledgeCitations, type KnowledgeCitation } from "@/components/extensions/knowledge-citations";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -61,6 +62,9 @@ interface ChatMessage {
   content: string;
   model?: string;
   contextSummary?: string | null;
+  usedAppKnowledge?: boolean;
+  sourcedFor?: string;
+  citations?: KnowledgeCitation[];
   createdAt: string;
 }
 
@@ -84,6 +88,10 @@ const DEFAULT_MODELS: GeminiModelInfo[] = [
 ];
 
 const SOFT_STORAGE_LIMIT_BYTES = 4 * 1024 * 1024; // 4MB soft warning
+
+function historyWithoutSourcedAnswers(chats: StoredChatSession[]) {
+  return chats.map((chat) => ({ ...chat, messages: chat.messages.filter((message) => !message.usedAppKnowledge) }));
+}
 
 function createEmptySession(model = "gemini-3-flash-preview"): StoredChatSession {
   return {
@@ -302,7 +310,7 @@ export default function VoidAiPage() {
       setChats(nextChats);
       if (!storageKey || typeof window === "undefined") return;
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify(nextChats));
+        window.localStorage.setItem(storageKey, JSON.stringify(historyWithoutSourcedAnswers(nextChats)));
         const used = estimateLocalStorageBytes();
         setStorageBytes(used);
         if (used >= SOFT_STORAGE_LIMIT_BYTES) {
@@ -527,13 +535,15 @@ export default function VoidAiPage() {
         model: string;
         used_rag: boolean;
         context_summary?: string | null;
+        used_app_knowledge: boolean;
+        citations: KnowledgeCitation[];
       }>(`/ai/chat?workspace_id=${activeWorkspace.id}`, {
         method: "POST",
         headers: agentToken ? { "X-Void-Agent-Token": agentToken } : {},
         body: JSON.stringify({
           model: updatedChat.model,
           mode: updatedChat.mode,
-          messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
+          messages: nextMessages.filter((m) => !m.usedAppKnowledge).map((m) => ({ role: m.role, content: m.content })),
           context:
             updatedChat.mode === "rag"
               ? {
@@ -561,6 +571,9 @@ export default function VoidAiPage() {
             : res.error?.message || "Failed to generate a response.",
         model: res.data?.model || updatedChat.model,
         contextSummary: res.data?.context_summary || null,
+        usedAppKnowledge: res.data?.used_app_knowledge,
+        sourcedFor: res.data?.used_app_knowledge ? storageKey ?? undefined : undefined,
+        citations: res.data?.citations,
         createdAt: new Date().toISOString(),
       };
 
@@ -573,7 +586,7 @@ export default function VoidAiPage() {
         const next = prev.map((c) => (c.id === activeChat.id ? withReply : c));
         if (storageKey && typeof window !== "undefined") {
           try {
-            window.localStorage.setItem(storageKey, JSON.stringify(next));
+            window.localStorage.setItem(storageKey, JSON.stringify(historyWithoutSourcedAnswers(next)));
             setStorageBytes(estimateLocalStorageBytes());
           } catch {
             setStorageWarningOpen(true);
@@ -812,12 +825,11 @@ export default function VoidAiPage() {
                 Ask anything in Free Chat or ground answers in your authorized{" "}
                 <span className="text-text-secondary">Projects</span>,{" "}
                 <span className="text-text-secondary">Hackathons</span>, and{" "}
-                <span className="text-text-secondary">Tasks</span> using the hierarchical context
-                filters above.
+                <span className="text-text-secondary">Tasks</span>, and eligible records from your apps.
               </p>
             </div>
           ) : (
-            activeChat.messages.map((msg) => (
+            activeChat.messages.filter((msg) => !msg.usedAppKnowledge || msg.sourcedFor === storageKey).map((msg) => (
               <div
                 key={msg.id}
                 className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
@@ -836,7 +848,12 @@ export default function VoidAiPage() {
                       {msg.contextSummary && <span>· {msg.contextSummary}</span>}
                     </div>
                   )}
-                  {msg.role === "assistant" ? (
+                  {msg.usedAppKnowledge ? (
+                    <>
+                      <p className="whitespace-pre-wrap break-words text-sm">{msg.content}</p>
+                      {!!msg.citations?.length && <KnowledgeCitations citations={msg.citations} agentToken={agentToken} />}
+                    </>
+                  ) : msg.role === "assistant" ? (
                     <MarkdownViewer content={msg.content} />
                   ) : (
                     msg.content
@@ -873,7 +890,7 @@ export default function VoidAiPage() {
             }}
             placeholder={
               activeChat.mode === "rag"
-                ? "Ask Void about your selected project, hackathon, or tasks..."
+                ? "Ask Void about this workspace or your selected project..."
                 : "Chat freely with Void..."
             }
             className="flex-1 px-3 py-2.5 rounded-[8px] border border-border-primary bg-surface-secondary/40 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-strong resize-none leading-relaxed"

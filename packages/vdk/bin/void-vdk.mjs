@@ -30,6 +30,12 @@ async function packageDirectory(directory) {
       !Array.isArray(manifest.storage?.collections) || manifest.storage.collections.length > 16) {
     throw new Error("Expected a VOID v1 manifest with a contribution and a storage collections array.");
   }
+  for (const provider of providers) {
+    const retrieval = provider?.retrieval;
+    if (retrieval != null && (retrieval.version !== 1 || retrieval.kind !== "storage.collection")) {
+      throw new Error("Unsupported VOID knowledge retrieval contract.");
+    }
+  }
   const modules = manifest.modules.map(({ entry }) => entry);
   const schemas = manifest.storage.collections.map(({ schemaPath }) => schemaPath);
   if (!modules.every((path) => typeof path === "string" && modulePath.test(path)) ||

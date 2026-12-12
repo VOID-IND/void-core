@@ -5,7 +5,8 @@ export type ExtensionScopeV1 =
   | "storage:write"
   | "tools:discover"
   | "tools:invoke"
-  | "knowledge:read";
+  | "knowledge:read"
+  | "intelligence:read";
 
 export type ExtensionModuleTypeV1 = "workspace.page" | "project.tab";
 
@@ -33,6 +34,17 @@ export interface ExtensionKnowledgeProviderV1 {
   id: string;
   title: string;
   collection: string;
+  retrieval?: CollectionKnowledgeV1 | null;
+}
+
+export interface CollectionKnowledgeV1 {
+  version: 1;
+  kind: "storage.collection";
+  moduleId: string;
+  titleField: string;
+  textField: string;
+  listItemField?: string | null;
+  eligibleField?: string | null;
 }
 
 export interface ExtensionManifestV1 {

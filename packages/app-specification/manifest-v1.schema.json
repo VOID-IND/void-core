@@ -31,6 +31,72 @@
       "title": "Collection",
       "type": "object"
     },
+    "CollectionKnowledgeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "storage.collection",
+          "title": "Kind",
+          "type": "string"
+        },
+        "moduleId": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Moduleid",
+          "type": "string"
+        },
+        "titleField": {
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+          "title": "Titlefield",
+          "type": "string"
+        },
+        "textField": {
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+          "title": "Textfield",
+          "type": "string"
+        },
+        "listItemField": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Listitemfield"
+        },
+        "eligibleField": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eligiblefield"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "moduleId",
+        "titleField",
+        "textField"
+      ],
+      "title": "CollectionKnowledgeV1",
+      "type": "object"
+    },
     "Contribution": {
       "additionalProperties": false,
       "properties": {
@@ -92,6 +158,17 @@
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
           "title": "Collection",
           "type": "string"
+        },
+        "retrieval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CollectionKnowledgeV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -114,11 +191,12 @@
               "storage:write",
               "tools:discover",
               "tools:invoke",
-              "knowledge:read"
+              "knowledge:read",
+              "intelligence:read"
             ],
             "type": "string"
           },
-          "maxItems": 7,
+          "maxItems": 8,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true

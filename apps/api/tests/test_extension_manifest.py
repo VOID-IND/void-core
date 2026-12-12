@@ -59,6 +59,26 @@ def test_knowledge_provider_requires_consent_and_its_declared_collection(documen
     assert parsed.canonical_document() == document
 
 
+@pytest.mark.parametrize("invalid_retrieval", [
+    {"version": 2},
+    {"version": True},
+    {"kind": "external.http"},
+    {"textField": "items[*].text"},
+    {"moduleId": "undeclared-surface"},
+])
+def test_intelligence_rejects_unsupported_provider_descriptors(document, invalid_retrieval):
+    document["permissions"]["scopes"].extend(["knowledge:read", "intelligence:read"])
+    document["knowledgeProviders"] = [{
+        "id": "notes", "title": "Notes", "collection": document["storage"]["collections"][0]["name"],
+        "retrieval": {
+            "version": 1, "kind": "storage.collection", "moduleId": document["modules"][0]["id"],
+            "titleField": "title", "textField": "body", **invalid_retrieval,
+        },
+    }]
+    with pytest.raises(ValidationError):
+        validate_extension_manifest(document, platform_api_version="1.0.0")
+
+
 def test_tool_metadata_requires_explicit_scope_and_unique_ids(document):
     tool = {"id": "find-notes", "title": "Find notes", "description": "Find matching notes."}
     document["tools"] = [tool]

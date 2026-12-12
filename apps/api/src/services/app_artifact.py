@@ -114,6 +114,7 @@ def verify_artifact(
                 raise ValueError("Artifact members must exactly match the manifest-declared paths.")
 
             collection_schemas = {}
+            module_collections = {}
             collections = {collection.name for collection in manifest.storage.collections}
             for filename in sorted(expected - {"manifest.json"}):
                 raw_document = archive.read(filename)
@@ -124,12 +125,20 @@ def verify_artifact(
                     collection_schemas[filename] = sha256(document).hexdigest()
                 else:
                     board = board_module(parsed)
+                    if board is not None:
+                        module_collections[filename] = board.collection
                     if board is not None and (
                         board.collection not in collections or "storage:read" not in manifest.permissions.scopes
                     ):
                         raise ValueError("A hosted module needs a declared collection and storage:read.")
                     if isinstance(board, SandboxModule) and (not allow_sandbox or filename in project_entries):
                         raise ValueError("Sandbox workers are available only for enabled local workspace pages.")
+            module_entries = {module.id: module.entry for module in manifest.modules}
+            for provider in manifest.knowledgeProviders:
+                if provider.retrieval is not None:
+                    entry = module_entries[provider.retrieval.moduleId]
+                    if module_collections.get(entry) != provider.collection:
+                        raise ValueError("A knowledge provider must use the collection bound to its hosted module.")
             storage_contract = {
                 "collections": sorted(
                     (collection.model_dump(mode="json") for collection in manifest.storage.collections),

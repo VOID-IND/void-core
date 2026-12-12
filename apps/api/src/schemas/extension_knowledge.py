@@ -59,3 +59,21 @@ class KnowledgeSearchPage(RegistryResponse):
     source: InstalledKnowledgeProvider
     items: list[KnowledgeHit]
     next_cursor: UUID | None
+
+
+class IntelligenceRecordPin(RegistryRequest):
+    workspace_id: UUID
+    installation_id: UUID
+    provider_id: Slug
+    installation_revision: Revision
+    artifact_digest: Digest
+    project_id: UUID | None = None
+
+
+class KnowledgeCitation(RegistryResponse):
+    label: str
+    app_id: AppId
+    version_id: UUID
+    pin: IntelligenceRecordPin
+    record_id: UUID
+    updated_at: datetime

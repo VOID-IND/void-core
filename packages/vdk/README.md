@@ -48,4 +48,10 @@ await notes.replace(saved.id, { ...saved.data, lane: "decisions" });
 
 `createHostClient` uses a human access token to list a workspace or project's declarative modules and read or change note records on an authorized board. Hosted board records and direct SDK records have separate storage partitions.
 
+## Contribute knowledge to VOID Intelligence
+
+Add `knowledgeProviders[].retrieval` to the manifest using contract `version: 1` and `kind: "storage.collection"`. Bind it to a hosted module and its declared collection. Name the title and excerpt fields, and use `listItemField` to extract text from the objects in an array. Use `eligibleField` to require an explicit boolean opt-in on individual records.
+
+Request `knowledge:read`, `storage:read` and `intelligence:read`. Project modules also require `projects:read`. A workspace manager reviews the eligible collection declarations and approves the exact release. Intelligence applies the module's current user access policies during retrieval and when a citation is opened. [Provider contract and example](../../docs/architecture/EXTENSION_ARCHITECTURE.md#void-intelligence-retrieval-contract-v1)
+
 Run `pnpm --filter @void-platform/vdk test` for client and Canvas packaging checks. [fflate ZIP API](https://github.com/101arrowz/fflate/blob/master/docs/functions/zipSync.md)

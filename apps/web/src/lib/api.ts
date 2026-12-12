@@ -184,7 +184,7 @@ export class ApiClient {
     retried = false
   ): Promise<ApiResponse<T>> {
     const method = (options.method || "GET").toUpperCase();
-    const isGet = method === "GET" && !retried;
+    const isGet = method === "GET" && options.cache !== "no-store" && !retried;
     const dedupKey = isGet ? this.getCacheKey(endpoint) : null;
 
     if (dedupKey && this.inflightGets.has(dedupKey)) {
@@ -262,7 +262,7 @@ export class ApiClient {
       const parsed = raw as ApiResponse<T>;
       if (parsed.success) {
         if (method === "GET") {
-          if (parsed.data !== null) {
+          if (parsed.data !== null && options.cache !== "no-store") {
             this.setCached(endpoint, parsed.data);
           }
         } else {

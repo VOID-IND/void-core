@@ -27,3 +27,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0021](0021-workspace-tool-discovery.md) | Workspace Tool Discovery | `Accepted` | 2026-12-12 | Read-only metadata from active, consented installations and pinned artifacts. |
 | [ADR-0022](0022-workspace-tool-invocation.md) | Workspace Tool Invocation | `Accepted` | 2026-12-12 | Pinned read-only storage count, transactional limits and workspace audit. |
 | [ADR-0023](0023-workspace-extension-knowledge.md) | Workspace Extension Knowledge | `Accepted` | 2026-12-12 | Consented retrieval from declared installation collections with explicit provenance. |
+| [ADR-0024](0024-intelligence-application-knowledge.md) | Application Knowledge in VOID Intelligence | `Accepted` | 2026-12-12 | Versioned VDK retrieval, hosted record permissions and revalidated citations. |

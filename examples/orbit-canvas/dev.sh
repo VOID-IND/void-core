@@ -66,6 +66,12 @@ fi
 if [[ "${VOID_DEVELOPER_DEMO:-0}" == 1 ]]; then
   export DEVELOPER_PORTAL_ENABLED=true NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=true
 fi
+if [[ "${VOID_CANVAS_INTELLIGENCE_DEMO:-0}" == 1 ]]; then
+  export VOID_AGENT_PASSWORD=void-local-intelligence
+  api_dir=apps/api/tests/fixtures
+  api_app=intelligence_demo:app
+  printf 'Local Intelligence unlock password: %s\n' "$VOID_AGENT_PASSWORD"
+fi
 
 (cd apps/api && .venv/bin/alembic upgrade head)
 read -r workspace_a workspace_b seed_token <<< "$(PYTHONPATH=apps/api apps/api/.venv/bin/python examples/orbit-canvas/seed_local.py)"
@@ -99,6 +105,14 @@ else
 fi
 
 printf '\nOpen %s/login\nLocal login: canvas-owner@example.com / void-local-canvas\nLogs: %s\n\n' "$NEXT_PUBLIC_APP_URL" "$demo"
-(cd apps/web && exec node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port "$web_port") > "$demo/web.log" 2>&1 &
+web_dir=apps/web
+if [[ "${VOID_CANVAS_INTELLIGENCE_DEMO:-0}" == 1 ]]; then
+  web_dir="$demo/web"
+  mkdir "$web_dir"
+  cp -R apps/web/{src,public} "$web_dir/"
+  cp apps/web/{next.config.ts,next-env.d.ts,package.json,postcss.config.mjs,tailwind.config.ts,tsconfig.json} "$web_dir/"
+  ln -s "$PWD/apps/web/node_modules" "$web_dir/node_modules"
+fi
+(cd "$web_dir" && exec node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port "$web_port") > "$demo/web.log" 2>&1 &
 web_pid=$!
 wait "$web_pid"

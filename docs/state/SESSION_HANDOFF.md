@@ -1,10 +1,17 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Phase 9 application knowledge · 2026-12-12
+
+- `storage.collection` retrieval contract v1 is available through the private VDK manifest and JSON Schema. `intelligence:read` approval binds the verified provider declarations to the installation. ORBIT Canvas `0.3.0` projects board titles and element text through the same contract. [Provider contract](../architecture/EXTENSION_ARCHITECTURE.md#void-intelligence-retrieval-contract-v1)
+- Intelligence reuses the hosted module's exact partition and current CapBAC policy. Independent, bounded reads isolate failures. Citation requests and final answer delivery recheck source eligibility, consent and record version. The browser keeps sourced answers in the open chat and excludes them from saved or replayed history.
+- 140 API tests and six VDK tests passed. Web type checking and Alembic drift checks passed. The Chrome test installed Canvas, saved a whiteboard, opened the exact cited record and confirmed suppression after disable. The local model fixture made no external calls. Citation layout was inspected at 375px, 768px and 1440px.
+- The Vercel web and API projects can deploy Phase 9 on Hobby without a migration or worker. Workspace managers must approve the published Canvas release before their installations contribute knowledge. A disposable test fixture remains available for engineering verification. [Canvas walkthrough](../../examples/orbit-canvas/README.md#try-canvas-in-void-intelligence)
+
 ## Workspace knowledge providers · 2026-12-12
 
 - Declare `knowledgeProviders` and request installation consent for `knowledge:read` and `storage:read`. REST and MCP support discovery and explicit pinned searches over string titles and bodies in declared collections. MCP OAuth requires `knowledge:read`. [Provider contract](../architecture/EXTENSION_ARCHITECTURE.md#workspace-knowledge-providers)
 - All 128 API tests, six VDK tests and web type checks passed. The disposable PostgreSQL database migrated cleanly with no schema drift. Chrome verified the consent prompt at 375px, 768px and 1440px and confirmed provider discovery after installation.
-- Automatic AI context integration remains a separate slice. Keep Vercel on Hobby. Knowledge providers require no migration, hosted worker or external retrieval service.
+- This slice provides explicit retrieval. The Phase 9 section records the automatic Intelligence path.
 
 ## Workspace tool invocation · 2026-12-12
 

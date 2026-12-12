@@ -38,9 +38,10 @@ Title = Annotated[
 ]
 Scope = Literal[
     "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke",
-    "knowledge:read",
+    "knowledge:read", "intelligence:read",
 ]
-MAX_SCOPES = 7
+MAX_SCOPES = 8
+RecordField = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")]
 Description = Annotated[
     str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
 ]
@@ -96,10 +97,35 @@ class ToolContribution(ManifestModel):
         return document
 
 
+class CollectionKnowledgeV1(ManifestModel):
+    version: Literal[1]
+    kind: Literal["storage.collection"]
+    moduleId: Slug
+    titleField: RecordField
+    textField: RecordField
+    listItemField: RecordField | None = None
+    eligibleField: RecordField | None = None
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def check_version_type(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("knowledge retrieval version must be an integer")
+        return value
+
+
 class KnowledgeProvider(ManifestModel):
     id: Slug
     title: Title
     collection: Slug
+    retrieval: CollectionKnowledgeV1 | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_provider(self, handler: SerializerFunctionWrapHandler):
+        document = handler(self)
+        if self.retrieval is None:
+            document.pop("retrieval", None)
+        return document
 
 
 class Permissions(ManifestModel):
@@ -186,6 +212,12 @@ class ExtensionManifest(ManifestModel):
             "storage:read" not in scopes or any(provider.collection not in names for provider in self.knowledgeProviders)
         ):
             raise ValueError("knowledge providers require storage:read and a declared collection")
+        retrievals = [provider.retrieval for provider in self.knowledgeProviders if provider.retrieval is not None]
+        if bool(retrievals) != ("intelligence:read" in scopes):
+            raise ValueError("versioned retrieval and intelligence:read must be used together")
+        module_ids = {module.id for module in self.modules}
+        if any(retrieval.moduleId not in module_ids for retrieval in retrievals):
+            raise ValueError("versioned retrieval requires a declared module")
         if bool(self.tools) != ("tools:discover" in scopes):
             raise ValueError("tool declarations and tools:discover must be used together")
         operations = [tool.operation for tool in self.tools if tool.operation is not None]

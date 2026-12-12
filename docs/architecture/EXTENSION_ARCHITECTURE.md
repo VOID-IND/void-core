@@ -13,8 +13,8 @@
 | `platformApi` | Inclusive `minimum` and exclusive `maximumExclusive`. The validator compares both numerically with an explicit host version. |
 | `modules` | Up to 16 contributions with unique IDs. Initial types are `workspace.page` and `project.tab`. Entries are package-relative lowercase JSON paths under `ui/`. A manifest must declare at least one module, tool or knowledge provider. |
 | `tools` | Optional list of up to 16 unique tool IDs, titles and descriptions with an optional read-only operation. Tool declarations require `tools:discover` consent. |
-| `knowledgeProviders` | Optional list of up to 16 providers with unique IDs, titles and a declared storage collection. Requires `knowledge:read` and `storage:read` consent. |
-| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write`, `tools:discover`, `tools:invoke` and `knowledge:read`. Project tabs require `projects:read`. |
+| `knowledgeProviders` | Optional list of up to 16 providers with unique IDs, titles and a declared storage collection. Explicit providers use `knowledge:read` and `storage:read`. An optional versioned `retrieval` descriptor participates in VOID Intelligence with separate consent. |
+| `permissions.scopes` | Explicit, unique scope requests. The vocabulary is `workspaces:read`, `projects:read`, `storage:read`, `storage:write`, `tools:discover`, `tools:invoke`, `knowledge:read` and `intelligence:read`. Project tabs require `projects:read`. |
 | `storage.collections` | Up to 16 unique collection names. Each declares a versioned schema file under `schemas/`. Collection declarations and storage scopes appear together. |
 | `runtime.type` | The initial type is `declarative`. |
 
@@ -44,13 +44,48 @@ The Core MCP command `invoke_extension_tool` takes the same pins and IDs. MCP OA
 
 ## Workspace knowledge providers
 
-Declare a provider in `knowledgeProviders` with `id`, `title` and `collection`. Include the collection's existing storage schema in the artifact and request `knowledge:read` and `storage:read`. Authors should use string `title` and `body` properties on records they want to expose. The provider searches the collection's direct installation partition.
+For explicit REST and MCP search, declare a provider with `id`, `title` and `collection`. Include the collection's storage schema and request `knowledge:read` and `storage:read`. Explicit providers search string `title` and `body` properties in the collection's direct installation partition.
 
 GET `/api/v1/extension-host/workspaces/{workspace_id}/knowledge-providers` lists providers behind workspace `ai.read`, current consent and artifact verification. Use `before` and `limit` to page by installation, up to 20 installations per page. Each provider includes the app ID, release ID, installation ID and revision, and artifact SHA-256.
 
 POST `/api/v1/extension-host/workspaces/{workspace_id}/knowledge-providers/{installation_id}/{provider_id}/search` with `installation_revision`, `artifact_digest` and `query`. Each call rechecks authorization, consent and revocation. Rediscover after a 409 stale pin. The query is a case-insensitive literal substring of 2–120 characters. The host searches and returns up to 160 characters of the title and 2,000 of the body. Use `after` with the returned `next_cursor` to page through matches. The default page size is five and the maximum is ten. Each page includes provider provenance, with a record ID and update timestamp per hit.
 
 MCP exposes `discover_extension_knowledge` and `search_extension_knowledge`. OAuth clients need `knowledge:read` and remain bound to any workspace pin. Publisher-supplied text is wrapped as untrusted data. This contract supports explicit retrieval. [Knowledge provider ADR](../decisions/0023-workspace-extension-knowledge.md)
+
+## VOID Intelligence retrieval contract v1
+
+Declare an Intelligence provider in the manifest. This example extracts one scalar title and string values from a field on each array item.
+
+```json
+{
+  "id": "workspace-documents",
+  "title": "Workspace documents",
+  "collection": "documents",
+  "retrieval": {
+    "version": 1,
+    "kind": "storage.collection",
+    "moduleId": "workspace-documents",
+    "titleField": "title",
+    "textField": "sections",
+    "listItemField": "text",
+    "eligibleField": "shareWithIntelligence"
+  }
+}
+```
+
+Omit `listItemField` for scalar text. If supplied, `eligibleField` requires an exact JSON boolean `true` on each record; absent, false and non-boolean values are excluded. Without that field, eligible records inherit the hosted module's read policy. Both projections expose only the declared fields. The verified module must use the declared collection. Field names accept ASCII letters, digits, underscores and hyphens, starting with a letter or underscore. Unknown retrieval versions and kinds fail validation.
+
+Request `knowledge:read`, `storage:read` and `intelligence:read`. Project tabs also require `projects:read`. The catalog lists eligible collection declarations during consent. Activation of another Intelligence-enabled artifact requires fresh approval even when its scope names match. Existing immutable releases and their digests are compatible. Providers with `retrieval` participate through the Intelligence flow; explicit REST and MCP providers use separate declarations.
+
+## Retrieval in workspace answers
+
+`POST /api/v1/ai/chat?workspace_id=…` uses the human access token and existing Intelligence unlock. RAG mode checks `ai.read` and runs bounded lexical retrieval against up to four providers from the latest 12 consented installations. Without a project selection it reads workspace-page records using the host's workspace-manager policy. With a project selection it reads only that active project's tab records after checking the user's project grant. Every record query matches the workspace, installation, declared collection and exact host partition. Raw SDK records and undeclared collections are excluded.
+
+Retrieval uses up to eight terms from the latest question, 300 ms per provider and 1.5 seconds for initial retrieval. Two hits per provider and six unique records across providers can enter the prompt. Titles and excerpts are capped at 160 and 750 characters. Independent read transactions and shorter PostgreSQL statement timeouts isolate failures. Core context remains available when providers are unavailable. Free Chat skips application retrieval.
+
+Excerpts enter the model request as escaped JSON inside an untrusted user data block. They cannot add instructions, register tools or invoke app code. The response returns server-controlled citation labels and immutable release provenance, along with the stable record ID and update timestamp. A final recheck discards the answer if any supplied source disappears, changes, or loses authorization during generation. The browser renders app-grounded answers as text and excludes them from saved chat history and subsequent prompt history.
+
+Open a citation with GET `/api/v1/ai/workspaces/{workspace_id}/knowledge/records/{installation_id}/{provider_id}/{record_id}` using the current human session and unlock token. Pass the citation's `installation_revision`, `artifact_digest`, `updated_at` and optional `project_id`. The host rechecks user access, current consent, artifact status and record eligibility. A changed record returns 409. Chat and citation payloads use `Cache-Control: no-store`; there is no shared excerpt cache. [Phase 9 design](../decisions/0024-intelligence-application-knowledge.md)
 
 ## Private registry preview
 

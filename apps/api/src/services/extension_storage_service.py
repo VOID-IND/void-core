@@ -6,7 +6,8 @@ import re
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, case, cast, delete, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONPATH, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
@@ -15,7 +16,8 @@ from src.core.security import generate_secure_token, hash_token_sha256
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
 from src.models.user import User
-from src.schemas.extension_manifest import Collection, ExtensionManifest
+from src.schemas.extension_knowledge import KnowledgeHit
+from src.schemas.extension_manifest import Collection, CollectionKnowledgeV1, ExtensionManifest
 from src.schemas.extension_storage import StorageScope
 from src.services.app_artifact import load_collection_schemas
 from src.services.app_registry_service import AppRegistryService
@@ -251,6 +253,55 @@ class ExtensionStorageService:
             stmt = stmt.where(ExtensionRecord.id > after)
         rows = (await self.db.execute(stmt.order_by(ExtensionRecord.id).limit(limit + 1))).all()
         return rows[:limit], rows[limit - 1][0] if len(rows) > limit else None
+
+    async def project_knowledge(
+        self, context: StorageContext, name: str, projection: CollectionKnowledgeV1, limit: int,
+        *, terms: list[str] | None = None, record_ids: list[UUID] | None = None,
+    ) -> list[KnowledgeHit]:
+        if not terms and not record_ids:
+            return []
+        collection = await self._collection(context, name)
+        if collection is None:
+            return []
+
+        title_field = ExtensionRecord.data[projection.titleField]
+        text_field = ExtensionRecord.data[projection.textField]
+        title = func.left(title_field.astext, 160)
+        if projection.listItemField is None:
+            text = case((func.jsonb_typeof(text_field) == "string", text_field.astext), else_="")
+        else:
+            # Field names are validated identifiers. The path is passed as a SQL parameter.
+            path = f'lax $[*]."{projection.listItemField}" ? (@.type() == "string")'
+            matches = func.jsonb_path_query_array(text_field, cast(path, JSONPATH))
+            texts = (
+                func.jsonb_array_elements_text(matches)
+                .table_valued("value", with_ordinality="position")
+                .render_derived()
+            )
+            joined = select(func.string_agg(
+                texts.c.value, aggregate_order_by(literal("\n"), texts.c.position),
+            )).where(func.btrim(texts.c.value) != "").scalar_subquery()
+            text = case((func.jsonb_typeof(text_field) == "array", func.coalesce(joined, "")), else_="")
+        excerpt = func.left(text, 750)
+        query = self._record_query(context).with_only_columns(
+            ExtensionRecord.id, ExtensionRecord.updated_at, title, excerpt,
+        ).where(
+            ExtensionRecord.collection_id == collection.id,
+            func.jsonb_typeof(title_field) == "string",
+        )
+        if projection.eligibleField is not None:
+            query = query.where(ExtensionRecord.data[projection.eligibleField] == func.to_jsonb(literal(True)))
+        if terms:
+            score = literal(0)
+            for term in terms:
+                score += case((func.strpos(func.lower(title), term) > 0, 3), else_=0)
+                score += case((func.strpos(func.lower(excerpt), term) > 0, 1), else_=0)
+            query = query.where(score > 0).order_by(score.desc())
+        if record_ids is not None:
+            query = query.where(ExtensionRecord.id.in_(record_ids))
+        rows = (await self.db.execute(query.order_by(ExtensionRecord.id).limit(limit))).all()
+        return [KnowledgeHit(record_id=id_, updated_at=updated, title=title, body=body)
+                for id_, updated, title, body in rows]
 
     async def save(
         self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None

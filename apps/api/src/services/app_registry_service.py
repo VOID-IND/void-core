@@ -402,8 +402,13 @@ class AppRegistryService:
 
         scopes = self._scopes(release)
         added = sorted(set(scopes) - set(installation.approved_scopes))
-        if added and payload.approval is None:
-            raise HTTPException(status_code=409, detail={"code": "FRESH_CONSENT_REQUIRED", "added_scopes": added})
+        # A new artifact can change which records and fields are disclosed with the same scope set.
+        knowledge_review_required = "intelligence:read" in scopes
+        if (added or knowledge_review_required) and payload.approval is None:
+            detail: dict[str, str | list[str] | bool] = {"code": "FRESH_CONSENT_REQUIRED", "added_scopes": added}
+            if knowledge_review_required:
+                detail["knowledge_review_required"] = True
+            raise HTTPException(status_code=409, detail=detail)
         if payload.approval is not None:
             self._check_approval(scopes, payload.approval)
             installation.consented_by = actor.id

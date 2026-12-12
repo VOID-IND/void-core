@@ -1,6 +1,6 @@
 # ORBIT Canvas
 
-ORBIT Canvas is the independent `orbit.canvas` app. Release `0.2.0` contributes whiteboard views to the workspace and its projects. Its verified VDK package declares the view and collection schema. The local API stores boards in installation-scoped extension storage.
+ORBIT Canvas is the independent `orbit.canvas` app. Release `0.3.0` contributes whiteboard views and knowledge providers to the workspace and its projects. Its verified VDK package declares the views, provider projections and collection schema. The local API stores boards in installation-scoped extension storage.
 
 ## Start the local demo
 
@@ -17,13 +17,26 @@ The launcher starts PostgreSQL on port 55436, FastAPI on 8316, and Next.js on 33
 
 Open [local VOID](http://127.0.0.1:3316/login). Sign in as `canvas-owner@example.com` with password `void-local-canvas`.
 
-1. Select **Canvas Lab A** in the workspace switcher. Open **Apps → Install** on the ORBIT Canvas card. Review **projects:read**, **storage:read**, and **storage:write**, and choose **Approve and install**.
+1. Select **Canvas Lab A** in the workspace switcher. Open **Apps → Install** on the ORBIT Canvas card. Review the requested scopes and eligible knowledge collections, then choose **Approve and install**.
 2. Open **ORBIT Canvas** in the workspace sidebar. Select **New whiteboard** and enter a title.
 3. Pick **Rectangle**, **Ellipse**, **Line**, or **Arrow** and drag on the board. For **Text**, enter the text and click its destination. **Place at center** is available from the keyboard. Choose **Save whiteboard**, then **Close whiteboard**. Select **Open** next to the title to reload it.
 4. Switch to **Canvas Lab B** and install there through **Apps**. Its board list starts empty. Boards created in each workspace stay in that workspace. A project's **Canvas** view also has its own storage partition.
 5. In **Canvas Lab A → Apps**, choose **Disable** and observe the sidebar entry disappear. Open **Projects** to use Core. Return to **Apps → Enable** and reopen the saved board. **Uninstall → Uninstall app** revokes the installation permanently. Its records are retained and inaccessible through the app. Workspace B and Core continue to work.
 
-Each board holds up to 40 elements and is subject to the extension storage record limit of 16 KiB. This local release uses a fresh storage contract. The registry continues to block changing the storage contract of an installation with existing records.
+Each board holds up to 40 elements and is subject to the extension storage record limit of 16 KiB. Release `0.3.0` preserves the `0.2.0` storage schema. When `0.3.0` is offered in a workspace with `0.2.0` installed, use **Apps → Review update → Approve and update** to keep the saved boards and approve the new provider scopes.
+
+## Try Canvas in VOID Intelligence
+
+```sh
+VOID_CANVAS_INTELLIGENCE_DEMO=1 bash examples/orbit-canvas/dev.sh
+```
+
+1. Follow the installation and whiteboard steps. Add text such as **Launch review starts at 10 AM** and save.
+2. Open [Void Agent](http://127.0.0.1:3316/dashboard/ai), unlock it with `void-local-intelligence`, and select or keep **RAG** mode.
+3. Ask **When does the launch review start?** and open the **[K1] orbit.canvas** citation. The demo uses real Canvas storage and authorization with a deterministic local model response.
+4. Disable Canvas in **Apps** and repeat the question. The saved whiteboard is no longer retrieved, and its earlier citation can no longer be opened.
+
+Set `VOID_CANVAS_INTELLIGENCE_DEMO=1` on the browser test command below to run the complete Intelligence check against this demo.
 
 ## Run the browser test
 

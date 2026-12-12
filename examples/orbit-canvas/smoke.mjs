@@ -10,6 +10,7 @@ for (const value of [web, api]) {
   assert.ok(url.protocol === "http:" && url.hostname === "127.0.0.1", "Run against the loopback demo.");
 }
 const screenshots = process.env.VOID_CANVAS_SCREENSHOTS;
+const intelligence = process.env.VOID_CANVAS_INTELLIGENCE_DEMO === "1";
 if (screenshots) await mkdir(screenshots, { recursive: true });
 
 const browser = await chromium.launch({
@@ -28,13 +29,14 @@ const shot = async (name) => {
 
 async function install(capturePermissions = false) {
   await link("Apps").click();
-  await page.getByText("orbit.canvas · 0.2.0", { exact: true }).waitFor();
+  await page.getByText("orbit.canvas · 0.3.0", { exact: true }).waitFor();
   assert.equal(await boardLink.count(), 0, "Catalog entry grants no access before consent");
   await button("Install").click();
   const dialog = page.getByRole("dialog", { name: "Install ORBIT Canvas" });
   await dialog.getByText("projects:read", { exact: true }).waitFor();
   await dialog.getByText("storage:read", { exact: true }).waitFor();
   await dialog.getByText("storage:write", { exact: true }).waitFor();
+  await dialog.getByText("intelligence:read", { exact: true }).waitFor();
   if (capturePermissions) {
     await dialog.waitFor();
     await shot("01-permissions");
@@ -71,6 +73,24 @@ async function coreProjects() {
   await link("Projects").click();
   await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
   await button("New Project").waitFor();
+}
+
+async function askIntelligence() {
+  await page.goto(`${web}/dashboard/ai`);
+  const composer = page.getByPlaceholder(/Ask Void about/);
+  await composer.waitFor();
+  const gate = page.getByPlaceholder("Enter Void Agent password...");
+  if (await gate.isVisible()) {
+    await gate.fill("void-local-intelligence");
+    await button("Unlock Void Agent").click();
+    await button("Continue").click();
+  }
+  await composer.fill("What does the Extension API whiteboard say?");
+  const sent = page.waitForResponse((response) => response.url().includes("/api/v1/ai/chat?"));
+  await composer.press("Enter");
+  const response = await sent;
+  assert.equal(response.status(), 200, await response.text());
+  return (await response.json()).data;
 }
 
 try {
@@ -140,6 +160,39 @@ try {
   await item("Workspace A architecture revised").waitFor();
   assert.equal(await item(recordB.data.title).count(), 0);
 
+  let sourceRequest;
+  if (intelligence) {
+    const answer = await askIntelligence();
+    assert.equal(answer.citations[0].record_id, recordA.id);
+    const sources = page.getByRole("region", { name: "Application sources" });
+    const citation = sources.getByRole("button", { name: "[K1] orbit.canvas", exact: true });
+    await citation.focus();
+    const opened = page.waitForResponse((response) => response.url().includes("/knowledge/records/"));
+    await citation.press("Enter");
+    const record = await opened;
+    assert.equal(record.status(), 200, await record.text());
+    assert.equal((await record.json()).data.record_id, recordA.id);
+    sourceRequest = { url: record.url(), headers: await record.request().allHeaders() };
+    await sources.getByText("Extension API", { exact: true }).waitFor();
+    const savedHistory = await page.evaluate(() => Object.keys(localStorage)
+      .filter((key) => key.startsWith("void_ai_chats_")).map((key) => localStorage.getItem(key)).join(""));
+    assert.ok(!savedHistory.includes("Workspace A architecture revised") && !savedHistory.includes(recordA.id));
+    await button("Toggle chat history").click();
+    for (const width of [1440, 768, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 375) {
+        await button("Toggle sidebar").click();
+        await page.waitForFunction(() => document.querySelector("aside")?.getBoundingClientRect().right <= 1);
+      }
+      await citation.click({ trial: true });
+      const bounds = await sources.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, "Source stays inside the viewport");
+      if (screenshots) await sources.screenshot({ path: join(screenshots, `intelligence-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button("Toggle sidebar").click();
+  }
+
   await link("Apps").click();
   await button("Disable").click();
   await page.getByText("ORBIT Canvas disabled.", { exact: true }).waitFor();
@@ -147,6 +200,16 @@ try {
   const authorization = (await responseA.request().allHeaders()).authorization;
   const recordUrl = `${responseA.url()}/${recordA.id}`;
   assert.equal((await page.request.get(recordUrl, { headers: { Authorization: authorization } })).status(), 404);
+  if (sourceRequest) {
+    const { authorization, "x-void-agent-token": agentToken } = sourceRequest.headers;
+    const denied = await page.request.get(sourceRequest.url, {
+      headers: { Authorization: authorization, "X-Void-Agent-Token": agentToken },
+    });
+    assert.equal(denied.status(), 404);
+    const answer = await askIntelligence();
+    assert.deepEqual(answer.citations, []);
+    assert.match(answer.reply, /No matching application records/);
+  }
   await coreProjects();
   await button("New Project").click();
   await page.getByPlaceholder("e.g. AntarikXplorer").fill("Core works without Canvas");
@@ -170,6 +233,7 @@ try {
   await boardLink.click();
   await item("Workspace B plan").waitFor();
   console.log("Browser lifecycle passed: catalog, consent, drawing, save/reopen, isolation, disable, enable, uninstall, and Core projects.");
+  if (intelligence) console.log("Intelligence passed: real Canvas text, keyboard citation, record identity, no saved answer, and revocation.");
 } catch (error) {
   await shot("failure");
   throw error;

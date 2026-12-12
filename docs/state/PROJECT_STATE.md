@@ -1,5 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Phase 9 application knowledge · 2026-12-12
+
+- VOID Intelligence now retrieves eligible records from explicitly consented VDK providers. The versioned contract inherits the hosted module's record partition and CapBAC policy. Answers return record citations and recheck sources before release and on citation open. The first integration uses ORBIT Canvas `0.3.0`. Phase 9 deploys on the existing Vercel web and API projects and uses the existing schema and model interface. [Phase 9 ADR](../decisions/0024-intelligence-application-knowledge.md)
+
 ## Workspace knowledge providers · 2026-12-12
 
 - Manifest v1 supports read-only knowledge providers over declared extension storage collections. REST and MCP check workspace authorization, current installation consent and the verified artifact, and return provenance with bounded excerpts. This uses the existing PostgreSQL schema. [Knowledge provider ADR](../decisions/0023-workspace-extension-knowledge.md)
