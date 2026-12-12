@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeft,
   ChevronDown,
+  ChevronRight,
   Plus,
   LogOut,
   Check,
@@ -63,6 +64,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [desktopNotifEnabled, setDesktopNotifEnabled] = useState(false);
   const [showNotifPrompt, setShowNotifPrompt] = useState(false);
+  const [openSections, setOpenSections] = useState({
+    personal: true,
+    workspace: true,
+    apps: true,
+    management: true,
+  });
+  const toggleSection = (key: keyof typeof openSections) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">("default");
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifLoadDoneRef = useRef(false);
@@ -670,106 +679,163 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               : "-translate-x-full pointer-events-none md:w-0 md:opacity-0 md:border-r-0"
           }`}
         >
-          <div className="w-64 md:w-60 h-full p-3 flex flex-col justify-between overflow-y-auto text-xs">
-            <div className="space-y-5">
+          <div className="w-64 md:w-60 h-full p-3 flex flex-col justify-between overflow-y-auto overscroll-contain text-xs">
+            <div className="space-y-4">
               {/* Personal Scope */}
               <div>
-                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
-                  Personal
-                </div>
-                <div className="space-y-0.5">
-                  <Link href="/dashboard" className={navItemClass("/dashboard")}>
-                    <Layers className="w-4 h-4 text-text-secondary" />
-                    <span>Today & Command</span>
-                  </Link>
-                  <Link href="/dashboard/tasks" className={navItemClass("/dashboard/tasks")}>
-                    <CheckSquare className="w-4 h-4 text-text-muted" />
-                    <span>Tasks & Issues</span>
-                  </Link>
-                  <Link href="/dashboard/calendar" className={navItemClass("/dashboard/calendar")}>
-                    <Calendar className="w-4 h-4 text-text-muted" />
-                    <span>Calendar & Deadlines</span>
-                  </Link>
-                  <Link href="/dashboard/ai" className={navItemClass("/dashboard/ai")}>
-                    <Bot className="w-4 h-4 text-text-muted" />
-                    <span>Void Agent</span>
-                  </Link>
-                  {developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
-                    <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
-                      <Code2 aria-hidden className="w-4 h-4 text-text-muted" />
-                      <span>Developer portal</span>
-                    </Link>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("personal")}
+                  aria-expanded={openSections.personal}
+                  className="w-full flex items-center justify-between text-sm font-semibold text-white tracking-wide px-2 py-1 mb-1 rounded-[4px] hover:bg-surface-hover/50 transition-colors"
+                >
+                  <span>Personal</span>
+                  {openSections.personal ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-text-muted" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-text-muted" />
                   )}
-                  <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
-                    <UserCircle className="w-4 h-4 text-text-muted" />
-                    <span>My Profile</span>
-                  </Link>
-                </div>
+                </button>
+                {openSections.personal && (
+                  <div className="space-y-0.5">
+                    <Link href="/dashboard" className={navItemClass("/dashboard")}>
+                      <Layers className="w-4 h-4 text-text-secondary" />
+                      <span>Today & Command</span>
+                    </Link>
+                    <Link href="/dashboard/tasks" className={navItemClass("/dashboard/tasks")}>
+                      <CheckSquare className="w-4 h-4 text-text-muted" />
+                      <span>Tasks & Issues</span>
+                    </Link>
+                    <Link href="/dashboard/calendar" className={navItemClass("/dashboard/calendar")}>
+                      <Calendar className="w-4 h-4 text-text-muted" />
+                      <span>Calendar & Deadlines</span>
+                    </Link>
+                    <Link href="/dashboard/ai" className={navItemClass("/dashboard/ai")}>
+                      <Bot className="w-4 h-4 text-text-muted" />
+                      <span>Void Agent</span>
+                    </Link>
+                    {developerPortalEnabled && user?.is_email_verified && !user.is_private_member && (
+                      <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
+                        <Code2 aria-hidden className="w-4 h-4 text-text-muted" />
+                        <span>Developer portal</span>
+                      </Link>
+                    )}
+                    <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
+                      <UserCircle className="w-4 h-4 text-text-muted" />
+                      <span>My Profile</span>
+                    </Link>
+                  </div>
+                )}
               </div>
 
               {/* Workspace Scope */}
               <div>
-                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
-                  Workspace
-                </div>
-                <div className="space-y-0.5">
-                  <Link href="/dashboard/projects" className={navItemClass("/dashboard/projects")}>
-                    <FolderKanban className="w-4 h-4 text-text-muted" />
-                    <span>Projects</span>
-                  </Link>
-                  {canManageApps && (
+                <button
+                  type="button"
+                  onClick={() => toggleSection("workspace")}
+                  aria-expanded={openSections.workspace}
+                  className="w-full flex items-center justify-between text-sm font-semibold text-white tracking-wide px-2 py-1 mb-1 rounded-[4px] hover:bg-surface-hover/50 transition-colors"
+                >
+                  <span>Workspace</span>
+                  {openSections.workspace ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-text-muted" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-text-muted" />
+                  )}
+                </button>
+                {openSections.workspace && (
+                  <div className="space-y-0.5">
+                    <Link href="/dashboard/projects" className={navItemClass("/dashboard/projects")}>
+                      <FolderKanban className="w-4 h-4 text-text-muted" />
+                      <span>Projects</span>
+                    </Link>
+                    <Link href="/dashboard/competitions" className={navItemClass("/dashboard/competitions")}>
+                      <Trophy className="w-4 h-4 text-text-muted" />
+                      <span>Hackathons & Events</span>
+                    </Link>
+                    <Link href="/dashboard/researches" className={navItemClass("/dashboard/researches")}>
+                      <BookOpen className="w-4 h-4 text-text-muted" />
+                      <span>Researches</span>
+                    </Link>
+                    <Link href="/dashboard/discover" className={navItemClass("/dashboard/discover")}>
+                      <Compass className="w-4 h-4 text-text-muted" />
+                      <span>Discover</span>
+                    </Link>
+                    <Link href="/dashboard/chat" className={navItemClass("/dashboard/chat")}>
+                      <MessageSquare className="w-4 h-4 text-text-muted" />
+                      <span>Chat</span>
+                    </Link>
+                    <Link href="/dashboard/ai-usage" className={navItemClass("/dashboard/ai-usage")}>
+                      <Activity className="w-4 h-4 text-text-muted" />
+                      <span>AI Usage & Quotas</span>
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              {/* My Apps Scope */}
+              {canManageApps && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection("apps")}
+                    aria-expanded={openSections.apps}
+                    className="w-full flex items-center justify-between text-sm font-semibold text-white tracking-wide px-2 py-1 mb-1 rounded-[4px] hover:bg-surface-hover/50 transition-colors"
+                  >
+                    <span>My Apps</span>
+                    {openSections.apps ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-text-muted" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-text-muted" />
+                    )}
+                  </button>
+                  {openSections.apps && (
+                    <div className="space-y-0.5">
                       <Link href="/dashboard/apps" className={navItemClass("/dashboard/apps")}>
                         <LayoutPanelTop aria-hidden className="w-4 h-4 text-text-muted" />
                         <span>My Apps</span>
                       </Link>
-                    )}
-                  {canManageApps && hostedModules.data?.map((module) => {
-                    const href = moduleHref(module);
-                    return (
-                      <Link key={href} href={href} className={`${navItemClass(href)} ml-4`} aria-current={pathname === href ? "page" : undefined}>
-                        <LayoutPanelTop aria-hidden className="w-4 h-4 shrink-0 text-text-muted" />
-                        <span className="truncate">{module.title}</span>
-                      </Link>
-                    );
-                  })}
-                  <Link href="/dashboard/competitions" className={navItemClass("/dashboard/competitions")}>
-                    <Trophy className="w-4 h-4 text-text-muted" />
-                    <span>Hackathons & Events</span>
-                  </Link>
-                  <Link href="/dashboard/researches" className={navItemClass("/dashboard/researches")}>
-                    <BookOpen className="w-4 h-4 text-text-muted" />
-                    <span>Researches</span>
-                  </Link>
-                  <Link href="/dashboard/discover" className={navItemClass("/dashboard/discover")}>
-                    <Compass className="w-4 h-4 text-text-muted" />
-                    <span>Discover</span>
-                  </Link>
-                  <Link href="/dashboard/chat" className={navItemClass("/dashboard/chat")}>
-                    <MessageSquare className="w-4 h-4 text-text-muted" />
-                    <span>Chat</span>
-                  </Link>
-                  <Link href="/dashboard/ai-usage" className={navItemClass("/dashboard/ai-usage")}>
-                    <Activity className="w-4 h-4 text-text-muted" />
-                    <span>AI Usage & Quotas</span>
-                  </Link>
+                      {hostedModules.data?.map((module) => {
+                        const href = moduleHref(module);
+                        return (
+                          <Link key={href} href={href} className={navItemClass(href)} aria-current={pathname === href ? "page" : undefined}>
+                            <LayoutPanelTop aria-hidden className="w-4 h-4 shrink-0 text-text-muted" />
+                            <span className="truncate">{module.title}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
 
               {/* Management Scope */}
               <div>
-                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
-                  Management
-                </div>
-                <div className="space-y-0.5">
-                  <Link href="/dashboard/members" className={navItemClass("/dashboard/members")}>
-                    <Users className="w-4 h-4 text-text-muted" />
-                    <span>Members & Private IDs</span>
-                  </Link>
-                  <Link href="/dashboard/settings" className={navItemClass("/dashboard/settings")}>
-                    <Settings className="w-4 h-4 text-text-muted" />
-                    <span>Settings & CapBAC</span>
-                  </Link>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("management")}
+                  aria-expanded={openSections.management}
+                  className="w-full flex items-center justify-between text-sm font-semibold text-white tracking-wide px-2 py-1 mb-1 rounded-[4px] hover:bg-surface-hover/50 transition-colors"
+                >
+                  <span>Management</span>
+                  {openSections.management ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-text-muted" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-text-muted" />
+                  )}
+                </button>
+                {openSections.management && (
+                  <div className="space-y-0.5">
+                    <Link href="/dashboard/members" className={navItemClass("/dashboard/members")}>
+                      <Users className="w-4 h-4 text-text-muted" />
+                      <span>Members & Private IDs</span>
+                    </Link>
+                    <Link href="/dashboard/settings" className={navItemClass("/dashboard/settings")}>
+                      <Settings className="w-4 h-4 text-text-muted" />
+                      <span>Settings & CapBAC</span>
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
 
