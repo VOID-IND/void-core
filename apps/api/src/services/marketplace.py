@@ -47,11 +47,12 @@ class MarketplaceService:
 
     def _submission_query(self, workspace_id: UUID, version_id: UUID):
         if not settings.CENTRAL_MARKETPLACE_ENABLED:
-            return self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == version_id)
+            return self._by_workspace(workspace_id).where(
+                MarketplaceSubmission.version_id == version_id, MarketplaceSubmission.central_intake.is_(False),
+            )
         return select(MarketplaceSubmission).where(
-            MarketplaceSubmission.version_id == version_id,
-            (MarketplaceSubmission.status == "pending") | (MarketplaceSubmission.control_reviewer.is_not(None)),
-        ).order_by(MarketplaceSubmission.id).limit(1)
+            MarketplaceSubmission.version_id == version_id, MarketplaceSubmission.central_intake.is_(True),
+        )
 
     async def _artifact(self, version_id: UUID, digest: str, *, lock: bool = False) -> RegistryAppArtifact:
         query = select(RegistryAppArtifact).where(
@@ -114,12 +115,13 @@ class MarketplaceService:
             insert(MarketplaceSubmission).values(
                 workspace_id=workspace_id, version_id=release.id, artifact_digest=payload.artifact_digest,
                 repository_id=repository_id, repository=repo, commit_sha=payload.commit_sha, submitted_by=actor.id,
+                central_intake=settings.CENTRAL_MARKETPLACE_ENABLED,
                 build_tree_sha=build.tree_sha if build else None, build_runner=build.builder if build else None,
-            ).on_conflict_do_nothing(constraint="uq_marketplace_workspace_version").returning(MarketplaceSubmission)
+            ).on_conflict_do_nothing().returning(MarketplaceSubmission)
         )
         if submission is None:
             existing = (await self.db.scalars(
-                self._by_workspace(workspace_id).where(MarketplaceSubmission.version_id == release.id)
+                self._submission_query(workspace_id, release.id)
             )).one()
             return self._replay_submission(existing, release, payload, actor.id, linked_repository_id, build)
         return submission, release
@@ -149,6 +151,7 @@ class MarketplaceService:
         query = self._by_workspace(workspace_id)
         if settings.CENTRAL_MARKETPLACE_ENABLED or not await self.registry.auth.check_capability(actor, workspace_id, "workspace.settings"):
             query = query.where(MarketplaceSubmission.submitted_by == actor.id)
+        query = query.where(MarketplaceSubmission.central_intake.is_(settings.CENTRAL_MARKETPLACE_ENABLED))
         if status is not None:
             query = query.where(MarketplaceSubmission.status == status)
         if before is not None:
@@ -162,6 +165,7 @@ class MarketplaceService:
                 .join(RegistryAppVersion, RegistryAppVersion.id == MarketplaceSubmission.version_id))
         if not settings.CENTRAL_MARKETPLACE_ENABLED:
             base = base.where(MarketplaceSubmission.workspace_id == workspace_id)
+        base = base.where(MarketplaceSubmission.central_intake.is_(settings.CENTRAL_MARKETPLACE_ENABLED))
         query = base.join(RegistryApp, RegistryApp.id == RegistryAppVersion.app_id).where(
             RegistryApp.publisher_id == publisher_id, MarketplaceSubmission.submitted_by == actor.id,
         )
@@ -176,7 +180,7 @@ class MarketplaceService:
         if not actor.is_email_verified:
             raise HTTPException(status_code=403, detail="A verified reviewer is required.")
         row = (await self.db.execute(self._by_workspace(workspace_id).where(
-            MarketplaceSubmission.id == submission_id,
+            MarketplaceSubmission.id == submission_id, MarketplaceSubmission.central_intake.is_(False),
         ).with_for_update(of=MarketplaceSubmission))).one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Submission not found.")
@@ -218,7 +222,8 @@ class MarketplaceService:
     async def review_globally(self, reviewer: str, submission_id: UUID, payload: SubmissionReview):
         release = await self.db.scalar(select(RegistryAppVersion).join(
             MarketplaceSubmission, MarketplaceSubmission.version_id == RegistryAppVersion.id,
-        ).where(MarketplaceSubmission.id == submission_id).with_for_update(of=RegistryAppVersion))
+        ).where(MarketplaceSubmission.id == submission_id, MarketplaceSubmission.central_intake.is_(True))
+          .with_for_update(of=RegistryAppVersion))
         if release is None:
             raise HTTPException(404, "Submission not found.")
         submission = await self.db.scalar(select(MarketplaceSubmission).where(

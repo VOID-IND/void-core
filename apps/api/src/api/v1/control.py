@@ -138,7 +138,7 @@ async def queue(
     await _session(db, x_void_control_session)
     statement = select(MarketplaceSubmission, RegistryAppVersion).join(
         RegistryAppVersion, RegistryAppVersion.id == MarketplaceSubmission.version_id,
-    ).where(MarketplaceSubmission.status == status)
+    ).where(MarketplaceSubmission.status == status, MarketplaceSubmission.central_intake.is_(True))
     if status != "pending":
         statement = statement.where(MarketplaceSubmission.control_reviewer.is_not(None))
     if before is not None:

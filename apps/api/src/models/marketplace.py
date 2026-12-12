@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.app_registry import RegistryRecord
@@ -17,7 +17,10 @@ class MarketplaceSubmission(Base, RegistryRecord):
             ["version_id", "artifact_digest"], ["registry_app_artifacts.version_id", "registry_app_artifacts.digest"],
             name="fk_marketplace_verified_artifact", ondelete="CASCADE",
         ),
-        UniqueConstraint("workspace_id", "version_id", name="uq_marketplace_workspace_version"),
+        Index("uq_marketplace_legacy_workspace_version", "workspace_id", "version_id", unique=True,
+              postgresql_where=text("NOT central_intake")),
+        Index("uq_marketplace_control_intake", "version_id", unique=True,
+              postgresql_where=text("central_intake")),
         Index("ix_marketplace_workspace_status_id", "workspace_id", "status", "id"),
         Index("uq_marketplace_global_release", "version_id", unique=True,
               postgresql_where=text("status = 'approved' AND control_reviewer IS NOT NULL")),
@@ -47,6 +50,7 @@ class MarketplaceSubmission(Base, RegistryRecord):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str | None] = mapped_column(String(1000))
     control_reviewer: Mapped[str | None] = mapped_column(String(254))
+    central_intake: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
 
 class ControlAdminState(Base):

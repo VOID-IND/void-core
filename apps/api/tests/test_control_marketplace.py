@@ -55,15 +55,23 @@ async def test_control_lockout_is_persistent(registry, control):
     assert (await client.post(f"{BASE}/session", headers=control, json=login_payload())).status_code == 429
 
 
-async def test_only_control_can_publish_and_second_workspace_can_install(portal, control):
+async def test_only_control_can_publish_and_second_workspace_can_install(portal, control, monkeypatch):
     reg = portal.registry
     client = reg.client
     url = "/api/v1/auth/me/developer"
+    monkeypatch.setattr(settings, "CENTRAL_MARKETPLACE_ENABLED", False)
+    legacy_link = data(await portal.link(), 201)
+    legacy = data(await portal.submit(legacy_link), 201)
+    legacy_review = f"/api/v1/marketplace/workspaces/{reg.workspace.id}/submissions/{legacy['id']}/review"
+    legacy_decision = {"decision": "approved", "artifact_digest": legacy["artifact_digest"]}
+    assert data(await client.post(legacy_review, headers=session_headers(reg.administrator), json=legacy_decision))["status"] == "approved"
+    monkeypatch.setattr(settings, "CENTRAL_MARKETPLACE_ENABLED", True)
     assert (await client.put(url, headers=session_headers(reg.private_member), json={"enabled": True})).status_code == 403
     assert (await portal.link()).status_code == 403
     assert data(await client.put(url, headers=session_headers(reg.publisher), json={"enabled": True}))["developer_enabled"]
     link = data(await portal.link(), 201)
     submission = data(await portal.submit(link), 201)
+    assert submission["id"] != legacy["id"] and submission["artifact_digest"] == legacy["artifact_digest"]
     payload = {"decision": "approved", "artifact_digest": submission["artifact_digest"]}
     old = f"/api/v1/marketplace/workspaces/{reg.workspace.id}/submissions/{submission['id']}/review"
     assert (await client.post(old, headers=session_headers(reg.administrator), json=payload)).status_code == 403
@@ -75,6 +83,7 @@ async def test_only_control_can_publish_and_second_workspace_can_install(portal,
     headers = {**control, "X-Void-Control-Session": auth["session"]}
     (pending,) = data(await client.get(f"{BASE}/submissions", headers=headers))
     assert pending["id"] == submission["id"]
+    assert (await client.post(f"{BASE}/submissions/{legacy['id']}/review", headers=headers, json=payload)).status_code == 404
     endpoint = f"{BASE}/submissions/{submission['id']}/review"
     assert (await client.post(endpoint, headers=headers, json={**payload, "artifact_digest": "0" * 64})).status_code == 409
     assert data(await client.post(endpoint, headers=headers, json=payload))["status"] == "approved"
