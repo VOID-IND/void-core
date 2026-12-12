@@ -233,7 +233,14 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
   if (moduleKey && !active) return <p className="text-sm text-text-secondary">This app is unavailable in this workspace.</p>;
   if (!modules.length) return projectId ? null : <p className="text-sm text-text-secondary">No workspace apps are installed.</p>;
   return (
-    <section aria-label={projectId ? "Project apps" : "Workspace apps"} className="min-w-0 space-y-4">
+    <section
+      aria-label={projectId ? "Project apps" : "Workspace apps"}
+      className={
+        active?.type === "whiteboard" && moduleKey
+          ? "flex min-h-0 flex-1 flex-col"
+          : "min-w-0 space-y-4"
+      }
+    >
       {(!moduleKey && (projectId || modules.length > 1)) && (
         <div role="group" aria-label="App views" className="flex flex-wrap items-center gap-2 border-b border-border-primary pb-2">
           {modules.map((module) => (

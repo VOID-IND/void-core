@@ -4,20 +4,57 @@
   "additionalProperties": false,
   "properties": {
     "title": {"type": "string", "minLength": 1, "maxLength": 100},
+    "appState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "viewBackgroundColor": {"type": "string", "maxLength": 32},
+        "scrollX": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "scrollY": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "zoom": {"type": "number", "minimum": 0.1, "maximum": 10},
+        "gridEnabled": {"type": "boolean"}
+      }
+    },
     "elements": {
       "type": "array",
-      "maxItems": 40,
+      "maxItems": 200,
       "items": {
         "type": "object",
         "required": ["kind", "x", "y", "x2", "y2", "text"],
         "additionalProperties": false,
         "properties": {
-          "kind": {"enum": ["rectangle", "ellipse", "text", "line", "arrow"]},
-          "x": {"type": "integer", "minimum": 0, "maximum": 1000},
-          "y": {"type": "integer", "minimum": 0, "maximum": 1000},
-          "x2": {"type": "integer", "minimum": 0, "maximum": 1000},
-          "y2": {"type": "integer", "minimum": 0, "maximum": 1000},
-          "text": {"type": "string", "maxLength": 80}
+          "id": {"type": "string", "maxLength": 64},
+          "kind": {"enum": ["rectangle", "diamond", "ellipse", "text", "line", "arrow", "freedraw"]},
+          "x": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "y": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "x2": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "y2": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "text": {"type": "string", "maxLength": 500},
+          "strokeColor": {"type": "string", "maxLength": 32},
+          "backgroundColor": {"type": "string", "maxLength": 32},
+          "fillStyle": {"enum": ["solid", "hachure", "cross-hatch"]},
+          "strokeWidth": {"type": "number", "minimum": 1, "maximum": 16},
+          "strokeStyle": {"enum": ["solid", "dashed", "dotted"]},
+          "roughness": {"type": "number", "minimum": 0, "maximum": 3},
+          "opacity": {"type": "number", "minimum": 0, "maximum": 100},
+          "fontSize": {"type": "number", "minimum": 8, "maximum": 96},
+          "fontFamily": {"enum": ["sans", "mono", "hand"]},
+          "roundness": {"type": "boolean"},
+          "angle": {"type": "number", "minimum": -360, "maximum": 360},
+          "locked": {"type": "boolean"},
+          "points": {
+            "type": "array",
+            "maxItems": 250,
+            "items": {
+              "type": "object",
+              "required": ["x", "y"],
+              "additionalProperties": false,
+              "properties": {
+                "x": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+                "y": {"type": "number", "minimum": -1000000, "maximum": 1000000}
+              }
+            }
+          }
         }
       }
     }

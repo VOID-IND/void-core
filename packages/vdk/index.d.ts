@@ -35,14 +35,38 @@ export interface HostedModule {
   can_write: boolean;
 }
 export type WhiteboardElement = {
-  kind: "rectangle" | "ellipse" | "text" | "line" | "arrow";
+  id?: string;
+  kind: "rectangle" | "diamond" | "ellipse" | "text" | "line" | "arrow" | "freedraw";
   x: number;
   y: number;
   x2: number;
   y2: number;
   text: string;
+  strokeColor?: string;
+  backgroundColor?: string;
+  fillStyle?: "solid" | "hachure" | "cross-hatch";
+  strokeWidth?: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
+  roughness?: number;
+  opacity?: number;
+  fontSize?: number;
+  fontFamily?: "sans" | "mono" | "hand";
+  roundness?: boolean;
+  angle?: number;
+  locked?: boolean;
+  points?: { x: number; y: number }[];
 };
-export type Whiteboard = { title: string; elements: WhiteboardElement[] };
+export type Whiteboard = {
+  title: string;
+  elements: WhiteboardElement[];
+  appState?: {
+    viewBackgroundColor?: string;
+    scrollX?: number;
+    scrollY?: number;
+    zoom?: number;
+    gridEnabled?: boolean;
+  };
+};
 export type BoardNote = { title: string; body: string; lane: string };
 export class VoidApiError extends Error {
   constructor(status: number, message: string);

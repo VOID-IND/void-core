@@ -780,8 +780,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 md:overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
-          <div className="max-w-5xl mx-auto">{children}</div>
+        <main
+          className={
+            pathname.startsWith("/dashboard/apps/") && pathname !== "/dashboard/apps"
+              ? "flex-1 min-w-0 flex flex-col overflow-hidden bg-canvas"
+              : "flex-1 min-w-0 md:overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8"
+          }
+        >
+          {pathname.startsWith("/dashboard/apps/") && pathname !== "/dashboard/apps" ? (
+            children
+          ) : (
+            <div className="max-w-5xl mx-auto">{children}</div>
+          )}
         </main>
       </div>
 
