@@ -3,9 +3,10 @@ import "katex/dist/katex.min.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "void — Personal Project & Collaboration Operating System",
-  description:
-    "A unified operating system for managing an individual's entire professional, technical, entrepreneurial, and competitive development lifecycle.",
+  metadataBase: new URL("https://void-eua6-ten.vercel.app"),
+  title: { default: "VOID — The programmable workspace", template: "%s | VOID" },
+  description: "Plan projects, keep research, install reviewed applications, and connect authorized AI agents.",
+  openGraph: { siteName: "VOID", type: "website", locale: "en_US" },
 };
 
 export default function RootLayout({

@@ -74,3 +74,7 @@ At the conclusion of an implementation turn or feature:
 3. Update [`docs/state/PROJECT_STATE.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/PROJECT_STATE.md) and [`docs/state/FEATURE_MATRIX.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/FEATURE_MATRIX.md).
 4. Update [`docs/state/SESSION_HANDOFF.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/SESSION_HANDOFF.md) with concise, actionable handoff notes.
 5. If an architectural decision was modified, record a new or superseding ADR in `docs/decisions/`.
+
+## Public website
+
+For public site work, read [VOID public identity](docs/design/PUBLIC_BRAND_IDENTITY.md) and [public website and documentation architecture](docs/architecture/PUBLIC_WEBSITE_ARCHITECTURE.md). Machine-readable exports must use the reviewed public content module.
