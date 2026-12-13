@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import "./public.css";
-import { MobileMenu } from "./mobile-menu";
+import { PublicAuthNavigation } from "./public-auth-navigation";
 
 const links = [
   { href: "/#platform", label: "Platform" },
@@ -31,8 +31,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
         <nav className="vp-nav" aria-label="Main navigation">
           {links.map(item => <Link key={item.href} href={item.href}>{item.label}</Link>)}
         </nav>
-        <div className="vp-auth"><Link href="/login">Sign in</Link><SiteLink href="/register" strong>Create workspace</SiteLink></div>
-        <MobileMenu links={links} />
+        <PublicAuthNavigation links={links} />
       </div>
     </header>
     <main id="main-content" tabIndex={-1}>{children}</main>

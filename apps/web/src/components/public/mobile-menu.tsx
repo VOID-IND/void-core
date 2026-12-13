@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRef } from "react";
 
-export function MobileMenu({ links }: { links: { href: string; label: string }[] }) {
+type NavLink = { href: string; label: string };
+
+export function MobileMenu({ links, accountLinks }: { links: NavLink[]; accountLinks: NavLink[] }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   return <details className="vp-mobile-nav" ref={disclosure} onKeyDown={event => {
@@ -13,7 +15,7 @@ export function MobileMenu({ links }: { links: { href: string; label: string }[]
   }}>
     <summary ref={trigger}><span>Menu</span><span aria-hidden>+</span></summary>
     <nav aria-label="Mobile navigation">
-      {[...links, { href: "/login", label: "Sign in" }, { href: "/register", label: "Create workspace ↗" }]
+      {[...links, ...accountLinks]
         .map(item => <Link key={item.href} href={item.href} onClick={() => {
           if (disclosure.current) disclosure.current.open = false;
         }}>{item.label}</Link>)}
