@@ -339,3 +339,82 @@ async def test_waiting_reader_rechecks_grants(registry, db_sessions, monkeypatch
         if not wait.done():
             wait.cancel()
             await asyncio.gather(wait, return_exceptions=True)
+
+
+async def test_lattice_mcp_tools_and_write_scope(registry, db_sessions):
+    import json
+    from uuid import uuid4
+    from src.core.security import create_mcp_oauth_access_token
+
+    ws = registry.workspace.id
+    actor = registry.administrator
+    async with db_sessions.begin() as db:
+        common = dict(workspace_id=ws, created_by=actor.id)
+        project = Project(**common, name="MCP Atlas", slug="mcp-atlas")
+        paper = Research(**common, title="MCP Paper", slug="mcp-paper")
+        db.add_all([project, paper])
+        await db.flush()
+
+    async def call(tool_name, arguments, scope):
+        token = create_mcp_oauth_access_token(
+            subject=str(actor.id), client_id="lattice-test", scope=scope,
+            audience="http://test/mcp", jti=str(uuid4()), workspace_id=str(ws))
+        return await registry.client.post("/mcp", headers={"Authorization": f"Bearer {token}"}, json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": tool_name, "arguments": arguments},
+        })
+
+    def unwrap(resp):
+        body = resp.json()["result"]
+        assert not body["isError"], body
+        text = body["content"][0]["text"]
+        if text.startswith("<untrusted_external_data>"):
+            text = text.split("\n", 1)[1].rsplit("\n", 1)[0]
+        return json.loads(text)
+
+    # Search elements
+    found = unwrap(await call("lattice_search_elements", {"workspace_id": str(ws), "search": "MCP"}, "lattice:read"))
+    assert {n["title"] for n in found["nodes"]} == {"MCP Atlas", "MCP Paper"}
+
+    # Mutating requires lattice:write
+    denied = await call("lattice_set_relationship", {
+        "workspace_id": str(ws), "source": str(paper.id), "port": "research_project",
+        "previous": None, "target": str(project.id),
+    }, "lattice:read")
+    assert denied.status_code == 403
+
+    # Connect via lattice_set_relationship
+    saved = unwrap(await call("lattice_set_relationship", {
+        "workspace_id": str(ws), "source": str(paper.id), "port": "research_project",
+        "previous": None, "target": str(project.id),
+    }, "lattice:write"))
+    assert saved["saved"] is True
+
+    # Find path
+    traced = unwrap(await call("lattice_find_path", {
+        "workspace_id": str(ws), "start": str(paper.id), "end": str(project.id),
+    }, "lattice:read"))
+    assert len(traced["nodes"]) == 2
+
+    # List events
+    ev = unwrap(await call("lattice_list_events", {"workspace_id": str(ws), "element_id": str(paper.id)}, "lattice:read"))
+    assert ev["events"] and ev["events"][0]["change"]["port"] == "research_project"
+
+    # Manage & list views
+    view_res = unwrap(await call("lattice_manage_view", {
+        "workspace_id": str(ws), "action": "save", "name": "MCP View", "revision": 0,
+        "settings": {"layout": {}, "zoom": 1.0, "kind": "", "search": "", "anchor": None, "after": None, "scroll": {"x": 0, "y": 0}},
+    }, "lattice:write"))
+    assert any(v["name"] == "MCP View" for v in view_res["views"])
+    listed_views = unwrap(await call("lattice_list_views", {"workspace_id": str(ws)}, "lattice:read"))
+    rev = next(v["revision"] for v in listed_views["views"] if v["name"] == "MCP View")
+    deleted = unwrap(await call("lattice_manage_view", {
+        "workspace_id": str(ws), "action": "delete", "name": "MCP View", "revision": rev,
+    }, "lattice:write"))
+    assert deleted["removed"] is True
+
+    # include_apps requires extensions:read
+    app_denied = await call("lattice_get_neighborhood", {
+        "workspace_id": str(ws), "element_id": str(project.id), "include_apps": True,
+    }, "lattice:read")
+    assert app_denied.json()["result"]["isError"] is True
