@@ -119,14 +119,24 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 7px;
+  padding: 0 8px !important;
   height: 30px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  border-radius: 7px !important;
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
-  color: #a1a1aa;
+  color: #a1a1aa !important;
   white-space: nowrap;
   user-select: none;
+  flex-shrink: 0;
+}
+
+.lt-dock-status:hover:not(:disabled) {
+  background: #1c1c1e !important;
+  color: #f4f4f5 !important;
+  border-color: #272729 !important;
 }
 
 .lt-live-dot {
@@ -135,10 +145,16 @@
   border-radius: 50%;
   background: #71717a;
   flex-shrink: 0;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .lt-live-dot[data-live="true"] {
   background: #10b981;
+}
+
+.lt-live-dot[data-syncing="true"] {
+  background: #f4f4f5;
+  transform: scale(1.25);
 }
 
 .lt-dock-zoom {

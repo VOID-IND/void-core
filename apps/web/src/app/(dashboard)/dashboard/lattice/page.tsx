@@ -813,13 +813,28 @@ function Explorer({
       <div className="lt-body" ref={bodyRef}>
         {/* Floating Dock (Top on desktop, Bottom on mobile) */}
         <nav className="lt-dock" aria-label="Lattice controls">
-          <span
-            className="lt-dock-status"
-            role="status"
-            title={`${visible.length} elements · ${live ? "Live" : "Periodic refresh"}${graph.data.edges_truncated ? " · Showing 1,000 links" : ""}`}
-          >
-            <span className="lt-live-dot" data-live={live} aria-hidden />
-            <span>{visible.length}</span>
+          <span className="lt-tip-wrap">
+            <button
+              type="button"
+              className="lt-dock-status"
+              aria-label={`${visible.length} elements · ${live ? "Live sync" : "Periodic refresh"}. Click to sync.`}
+              onClick={() => {
+                void graph.refetch();
+                status("Synced workspace elements.");
+              }}
+            >
+              <span
+                className="lt-live-dot"
+                data-live={live}
+                data-syncing={graph.isFetching}
+                aria-hidden
+              />
+              <span>{visible.length}</span>
+            </button>
+            <span className="lt-tip" role="tooltip">
+              {visible.length} elements · {live ? "Live sync" : "Periodic refresh"}
+              {graph.data.edges_truncated ? " · 1,000 links max" : ""} · Click to sync
+            </span>
           </span>
 
           <span className="lt-dock-sep" aria-hidden />
