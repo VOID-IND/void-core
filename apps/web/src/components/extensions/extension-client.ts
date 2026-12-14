@@ -30,11 +30,42 @@ export function marketAppHref(appKey: string) {
   return `/dashboard/market/${encodeURIComponent(appKey)}`;
 }
 
+function hostedModulesStorageKey(workspaceId?: string, projectId?: string) {
+  return `void_hosted_modules_${workspaceId ?? ""}_${projectId ?? ""}`;
+}
+
+function readStoredHostedModules(workspaceId?: string, projectId?: string): HostedModule[] | undefined {
+  if (typeof window === "undefined" || !workspaceId) return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(hostedModulesStorageKey(workspaceId, projectId));
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function useHostedModules(workspaceId?: string, projectId?: string) {
   return useQuery({
     queryKey: ["hosted-modules", workspaceId, projectId],
-    queryFn: async () => (await host.modules(workspaceId!, projectId)).filter((module) =>
-      module.type !== "sandbox-worker" || sandboxUiEnabled),
+    initialData: () => readStoredHostedModules(workspaceId, projectId),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const modules = (await host.modules(workspaceId!, projectId)).filter((module) =>
+        module.type !== "sandbox-worker" || sandboxUiEnabled);
+      if (typeof window !== "undefined" && workspaceId) {
+        try {
+          window.sessionStorage.setItem(
+            hostedModulesStorageKey(workspaceId, projectId),
+            JSON.stringify(modules),
+          );
+        } catch {
+          // Ignore storage write errors
+        }
+      }
+      return modules;
+    },
     enabled: extensionHostEnabled && Boolean(workspaceId),
     retry: false,
   });

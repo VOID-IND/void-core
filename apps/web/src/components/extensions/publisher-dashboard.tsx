@@ -256,7 +256,13 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
                 </Button>
               )}
               <label className="block text-sm text-text-secondary">Release package
-                <input className={field} name="package" type="file" accept=".voidapp,application/zip" required={!githubBuildsEnabled} />
+                <input
+                  className={`${field} p-1.5 text-xs text-text-secondary file:mr-3 file:rounded-md file:border file:border-border-subtle file:bg-surface-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-text-primary hover:file:bg-surface-hover file:cursor-pointer file:transition-colors`}
+                  name="package"
+                  type="file"
+                  accept=".voidapp,application/zip"
+                  required={!githubBuildsEnabled}
+                />
               </label>
               <Button size="sm" type="submit" value="upload" variant={githubBuildsEnabled ? "secondary" : "primary"}
                 disabled={busy}>{githubBuildsEnabled ? "Upload and submit" : "Submit for review"}</Button>

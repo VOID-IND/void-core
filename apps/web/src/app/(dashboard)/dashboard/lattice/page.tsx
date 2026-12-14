@@ -1,24 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookmarkCheck,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Expand,
   Filter,
   FolderKanban,
   GripHorizontal,
   Layers,
   List,
-  Maximize2,
   Minus,
   Network,
   PanelRight,
   Plus,
   RefreshCw,
   RotateCcw,
+  Scan,
   Search,
+  Shrink,
+  Undo2,
   Workflow,
   X,
 } from "lucide-react";
@@ -63,16 +67,43 @@ const label = (port: string) => port.replaceAll("_", " ");
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
+const PORT_COLORS: Record<string, string> = {
+  research_project: "#a78bfa",
+  research_event: "#f59e0b",
+  depends_on: "#38bdf8",
+  references_project: "#34d399",
+  references_research: "#fb7185",
+};
+const FALLBACK_PORT_COLORS = [
+  "#a78bfa",
+  "#38bdf8",
+  "#34d399",
+  "#f59e0b",
+  "#fb7185",
+  "#e879f9",
+];
+function portColor(port: string, editable = true): string {
+  if (!editable) return "#52525b";
+  if (PORT_COLORS[port]) return PORT_COLORS[port];
+  let hash = 0;
+  for (let i = 0; i < port.length; i++) {
+    hash = (hash * 31 + port.charCodeAt(i)) >>> 0;
+  }
+  return FALLBACK_PORT_COLORS[hash % FALLBACK_PORT_COLORS.length];
+}
+
 function DockButton({
   tip,
   pressed,
   disabled,
+  accent,
   onClick,
   children,
 }: {
   tip: string;
   pressed?: boolean;
   disabled?: boolean;
+  accent?: "save";
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -81,6 +112,7 @@ function DockButton({
       <button
         type="button"
         className="lt-icon-btn"
+        data-accent={accent}
         aria-label={tip}
         aria-pressed={pressed}
         disabled={disabled}
@@ -115,11 +147,20 @@ function Explorer({
   storageKey: string;
 }) {
   const endpoint = "/lattice/" + workspace;
+  const queryClient = useQueryClient();
   const params = useSearchParams();
   const [anchor, setAnchor] = useState(params.get("focus") || "");
   const [history, setHistory] = useState<string[]>([]);
   const [search, setSearch] = useState("");
-  const [wire, setWire] = useState<{ from: Point; to: Point } | null>(null);
+  const [wire, setWire] = useState<{
+    source: string;
+    port: string;
+    from: Point;
+    to: Point;
+    moved: boolean;
+  } | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<string | null>(null);
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const plane = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const query = new URLSearchParams();
@@ -140,6 +181,7 @@ function Explorer({
   });
 
   const [listMode, setListMode] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [dockPanel, setDockPanel] = useState<DockPanel>(null);
   const inspector = useRef<HTMLElement>(null);
@@ -201,6 +243,16 @@ function Explorer({
     previous: string | null;
     target: string | null;
   } | null>(null);
+  const [draftEdits, setDraftEdits] = useState<
+    {
+      source: string;
+      port: string;
+      previous: string | null;
+      target: string | null;
+    }[]
+  >([]);
+  const [savedLayout, setSavedLayout] = useState<Layout>({});
+  const [layoutDirty, setLayoutDirty] = useState(false);
   const [busy, saving] = useState(false);
 
   // Floating inspector drag state
@@ -238,6 +290,10 @@ function Explorer({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  useEffect(() => {
+    setInspectorPos((pos) => (pos ? clampInspectorPos(pos.x, pos.y) : pos));
+  }, [fullscreen]);
 
   // Node drag & canvas pan/pinch state
   const drag = useRef<{ id: string; start: Point; origin: Point } | null>(null);
@@ -283,6 +339,7 @@ function Explorer({
         if (!anchor) setKind(saved.kind);
         scale(saved.zoom);
         place(saved.layout);
+        setSavedLayout(saved.layout);
       }
     } catch {
       status("Could not restore this view.");
@@ -340,7 +397,48 @@ function Explorer({
     );
   if (!graph.data) return <div className="p-6 text-text-muted">Loading Lattice…</div>;
 
-  const { nodes, edges, ports } = graph.data;
+  const { nodes: rawNodes, edges: rawEdges, ports } = graph.data;
+  const rawLookup = new Map(rawNodes.map((n) => [n.id, n]));
+  const edges: Wire[] = [...rawEdges];
+  const nodeCurrentOverrides = new Map<
+    string,
+    Record<string, { id: string; title: string }>
+  >();
+
+  for (const d of draftEdits) {
+    for (let i = edges.length - 1; i >= 0; i--) {
+      const e = edges[i];
+      if (
+        e.source === d.source &&
+        e.port === d.port &&
+        (d.port !== "depends_on" || e.target === d.previous)
+      ) {
+        edges.splice(i, 1);
+      }
+    }
+    if (d.target) {
+      edges.push({ source: d.source, target: d.target, port: d.port });
+    }
+    const baseCurrent =
+      nodeCurrentOverrides.get(d.source) ??
+      { ...(rawLookup.get(d.source)?.current ?? {}) };
+    if (d.target) {
+      const tgt = rawLookup.get(d.target);
+      baseCurrent[d.port] = {
+        id: d.target,
+        title: tgt?.title ?? d.target,
+      };
+    } else {
+      delete baseCurrent[d.port];
+    }
+    nodeCurrentOverrides.set(d.source, baseCurrent);
+  }
+
+  const nodes = rawNodes.map((n) =>
+    nodeCurrentOverrides.has(n.id)
+      ? { ...n, current: nodeCurrentOverrides.get(n.id)! }
+      : n,
+  );
   const lookup = new Map(nodes.map((n) => [n.id, n]));
   const source = lookup.get(selected);
   const pathOptions = nodes.filter((n) => n.id !== selected);
@@ -426,6 +524,7 @@ function Explorer({
       row += Math.ceil(members.length / 3) + 0.25;
     }
     place(grouped);
+    setLayoutDirty(true);
     viewport.current?.scrollTo(0, 0);
   }
 
@@ -458,9 +557,15 @@ function Explorer({
     target: next || null,
   });
 
-  async function apply(next: string, reverse = false) {
-    const change = reverse ? undo : changeFor(next);
-    if (!change) return;
+  async function commitConnection(
+    change: {
+      source: string;
+      port: string;
+      previous: string | null;
+      target: string | null;
+    },
+    options: { reverse?: boolean; focusInspector?: boolean } = {},
+  ) {
     if (busy) return;
     saving(true);
     try {
@@ -470,22 +575,126 @@ function Explorer({
       });
       if (result.success) {
         setUndo(
-          reverse
+          options.reverse
             ? null
             : { ...change, previous: change.target, target: change.previous },
         );
         choose(change.source);
-        inspector.current?.focus();
-        status(reverse ? "Relationship restored." : "Relationship saved.");
-      } else
+        if (options.focusInspector) inspector.current?.focus();
+        status(
+          options.reverse
+            ? "Relationship restored."
+            : change.target
+              ? "Relationship saved."
+              : "Relationship disconnected.",
+        );
+        await Promise.all([
+          graph.refetch(),
+          queryClient.invalidateQueries(),
+        ]);
+      } else {
         status(
           result.error?.message ||
             "Unable to save. Check for conflicting links or a dependency cycle.",
         );
-      await graph.refetch();
+        await graph.refetch();
+      }
     } finally {
       saving(false);
     }
+  }
+
+  function stageEdit(change: {
+    source: string;
+    port: string;
+    previous: string | null;
+    target: string | null;
+  }) {
+    setDraftEdits((prev) => [...prev, change]);
+    status(
+      change.target
+        ? "Staged connection. Save changes or revert."
+        : "Staged disconnect. Save changes or revert.",
+    );
+  }
+
+  async function saveAllChanges() {
+    if (busy) return;
+    saving(true);
+    try {
+      let lastCommitted: {
+        source: string;
+        port: string;
+        previous: string | null;
+        target: string | null;
+      } | null = null;
+      const remaining = [...draftEdits];
+      while (remaining.length) {
+        const change = remaining[0];
+        const result = await ApiClient.request(endpoint, {
+          method: "POST",
+          body: JSON.stringify(change),
+        });
+        if (!result.success) {
+          setDraftEdits(remaining);
+          status(
+            result.error?.message ||
+              "Unable to save. Check for conflicting links or a dependency cycle.",
+          );
+          await graph.refetch();
+          return;
+        }
+        lastCommitted = {
+          ...change,
+          previous: change.target,
+          target: change.previous,
+        };
+        remaining.shift();
+      }
+      setDraftEdits([]);
+      try {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({ layout, kind, zoom }),
+        );
+        setSavedLayout(layout);
+        setLayoutDirty(false);
+      } catch {
+        // Ignore storage errors if relationship save succeeded
+      }
+      if (lastCommitted) setUndo(lastCommitted);
+      await Promise.all([graph.refetch(), queryClient.invalidateQueries()]);
+      status("Changes saved across workspace.");
+    } finally {
+      saving(false);
+    }
+  }
+
+  async function revertChanges() {
+    if (busy) return;
+    if (draftEdits.length > 0) {
+      setDraftEdits((prev) => prev.slice(0, -1));
+      status("Reverted last edit.");
+      return;
+    }
+    if (layoutDirty) {
+      place(savedLayout);
+      setLayoutDirty(false);
+      status("Reverted layout.");
+      return;
+    }
+    if (undo) {
+      await commitConnection(undo, { reverse: true });
+    }
+  }
+
+  async function apply(next: string, reverse = false) {
+    const change = reverse ? undo : changeFor(next);
+    if (!change) return;
+    await commitConnection(change, {
+      reverse,
+      focusInspector: inspectorOpen,
+    });
   }
 
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -493,7 +702,7 @@ function Explorer({
     const targetEl = e.target as HTMLElement;
     if (
       targetEl.closest(
-        "article, .lt-dock, .lt-popover, .lt-inspector, button, input, select, a",
+        "article, .lt-dock, .lt-popover, .lt-inspector, .lt-edge-hit, .lt-edge-disconnect, button, input, select, a",
       )
     ) {
       return;
@@ -574,6 +783,7 @@ function Explorer({
       setPanning(false);
       if (wasClick) {
         setDockPanel(null);
+        setHoveredEdge(null);
         if (inspectorOpen) setInspectorOpen(false);
       }
     }
@@ -591,7 +801,7 @@ function Explorer({
   const nodeTypes = [...new Set(nodes.map((n) => n.type))];
 
   return (
-    <section className="lattice">
+    <section className="lattice" data-fullscreen={fullscreen}>
       <button
         type="button"
         className="lt-skip"
@@ -690,6 +900,7 @@ function Explorer({
             onClick={() => {
               setPathEnd("");
               place({});
+              setLayoutDirty(true);
               scale(1);
               setKind("");
               setFilter("");
@@ -725,7 +936,7 @@ function Explorer({
               }
             }}
           >
-            <Maximize2 size={15} aria-hidden />
+            <Scan size={15} aria-hidden />
           </DockButton>
 
           <DockButton
@@ -751,22 +962,51 @@ function Explorer({
           <span className="lt-dock-sep" aria-hidden />
 
           <DockButton
-            tip="Save on device"
+            tip={
+              draftEdits.length > 0 || layoutDirty
+                ? "Revert edit"
+                : undo
+                  ? `Revert ${label(undo.port)}`
+                  : "Nothing to revert"
+            }
+            disabled={busy || (!draftEdits.length && !layoutDirty && !undo)}
+            onClick={() => void revertChanges()}
+          >
+            <Undo2 size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip={
+              draftEdits.length > 0 || layoutDirty
+                ? "Save changes"
+                : "Save on device"
+            }
+            accent={draftEdits.length > 0 || layoutDirty ? "save" : undefined}
+            disabled={busy}
             onClick={() => {
-              try {
-                localStorage.setItem(
-                  storageKey,
-                  JSON.stringify({ layout, kind, zoom }),
-                );
-                status("View saved on this browser.");
-                openInspector();
-              } catch {
-                status("Browser storage unavailable.");
-                openInspector();
+              if (draftEdits.length > 0 || layoutDirty) {
+                void saveAllChanges();
+              } else {
+                try {
+                  localStorage.setItem(
+                    storageKey,
+                    JSON.stringify({ layout, kind, zoom }),
+                  );
+                  setSavedLayout(layout);
+                  status("View saved on this browser.");
+                  openInspector();
+                } catch {
+                  status("Browser storage unavailable.");
+                  openInspector();
+                }
               }
             }}
           >
-            <BookmarkCheck size={15} aria-hidden />
+            {draftEdits.length > 0 || layoutDirty ? (
+              <Check size={15} aria-hidden />
+            ) : (
+              <BookmarkCheck size={15} aria-hidden />
+            )}
           </DockButton>
 
           <DockButton
@@ -788,6 +1028,18 @@ function Explorer({
             }}
           >
             <PanelRight size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip={fullscreen ? "Minimize" : "Fullscreen"}
+            pressed={fullscreen}
+            onClick={() => setFullscreen((v) => !v)}
+          >
+            {fullscreen ? (
+              <Shrink size={15} aria-hidden />
+            ) : (
+              <Expand size={15} aria-hidden />
+            )}
           </DockButton>
         </nav>
 
@@ -969,7 +1221,7 @@ function Explorer({
                   >
                     <path
                       d={`M${wire.from.x} ${wire.from.y} C${wire.from.x + 80} ${wire.from.y} ${wire.to.x - 80} ${wire.to.y} ${wire.to.x} ${wire.to.y}`}
-                      stroke="#93c5fd"
+                      stroke={portColor(wire.port, true)}
                       strokeWidth="3"
                       fill="none"
                     />
@@ -980,9 +1232,11 @@ function Explorer({
                     const a = positions[e.source],
                       b = positions[e.target];
                     if (!a || !b) return null;
-                    const index = outputs(lookup.get(e.source)!).indexOf(
-                      e.port,
-                    );
+                    const srcNode = lookup.get(e.source);
+                    const index = outputs(srcNode!).indexOf(e.port);
+                    const isEditableEdge =
+                      Boolean(ports[e.port]) && Boolean(srcNode?.editable);
+                    const edgeId = e.source + ":" + e.port + ":" + e.target;
                     const x = a.x + 218,
                       y = a.y + (index < 0 ? 52 : 91 + index * 32);
                     const end = b.y + 52;
@@ -991,24 +1245,104 @@ function Explorer({
                       b.x > x && b.x - x < 300
                         ? `M${x} ${y} C${x + 45} ${y} ${b.x - 45} ${end} ${b.x} ${end}`
                         : `M${x} ${y} Q${x + 23} ${y} ${x + 23} ${y - 20} V${lane + 12} Q${x + 23} ${lane} ${x + 11} ${lane} H${b.x - 10} Q${b.x - 22} ${lane} ${b.x - 22} ${lane + 12} V${end - 15} Q${b.x - 22} ${end} ${b.x} ${end}`;
+                    const strokeColor =
+                      hoveredEdge === edgeId
+                        ? "#f87171"
+                        : portColor(e.port, isEditableEdge);
                     return (
-                      <path
-                        key={e.source + e.port + e.target}
-                        d={route}
-                        fill="none"
-                        stroke={
-                          selected === e.source || selected === e.target
-                            ? "#f4f4f5"
-                            : "#3f3f46"
-                        }
-                        strokeWidth="2"
-                        strokeDasharray={index < 0 ? "5 4" : undefined}
-                      >
-                        <title>{label(e.port)}</title>
-                      </path>
+                      <g key={edgeId}>
+                        <path
+                          d={route}
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeOpacity={
+                            selected === e.source ||
+                            selected === e.target ||
+                            hoveredEdge === edgeId
+                              ? 1
+                              : 0.72
+                          }
+                          strokeWidth={hoveredEdge === edgeId ? "3" : "2"}
+                          strokeDasharray={index < 0 ? "5 4" : undefined}
+                        >
+                          <title>
+                            {label(e.port)}
+                            {isEditableEdge ? " (Alt+click to disconnect)" : ""}
+                          </title>
+                        </path>
+                        {isEditableEdge && (
+                          <path
+                            className="lt-edge-hit"
+                            d={route}
+                            onPointerEnter={() => setHoveredEdge(edgeId)}
+                            onPointerLeave={() =>
+                              setHoveredEdge((cur) =>
+                                cur === edgeId ? null : cur,
+                              )
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (event.altKey) {
+                                stageEdit({
+                                  source: e.source,
+                                  port: e.port,
+                                  previous: e.target,
+                                  target: null,
+                                });
+                              } else {
+                                setHoveredEdge((cur) =>
+                                  cur === edgeId ? null : edgeId,
+                                );
+                              }
+                            }}
+                          />
+                        )}
+                      </g>
                     );
                   })}
                 </svg>
+                {edges.map((e) => {
+                  const a = positions[e.source],
+                    b = positions[e.target];
+                  if (!a || !b) return null;
+                  const srcNode = lookup.get(e.source);
+                  const index = outputs(srcNode!).indexOf(e.port);
+                  const isEditableEdge =
+                    Boolean(ports[e.port]) && Boolean(srcNode?.editable);
+                  const edgeId = e.source + ":" + e.port + ":" + e.target;
+                  if (!isEditableEdge || hoveredEdge !== edgeId) return null;
+                  const x = a.x + 218,
+                    y = a.y + (index < 0 ? 52 : 91 + index * 32);
+                  const end = b.y + 52;
+                  const midX = (x + b.x) / 2;
+                  const midY =
+                    b.x > x && b.x - x < 300
+                      ? (y + end) / 2
+                      : Math.min(a.y, b.y) - 20;
+                  return (
+                    <button
+                      key={"disconnect-" + edgeId}
+                      type="button"
+                      className="lt-edge-disconnect"
+                      style={{ left: midX, top: midY }}
+                      aria-label={`Disconnect ${label(e.port)}`}
+                      title={`Disconnect ${label(e.port)}`}
+                      onPointerEnter={() => setHoveredEdge(edgeId)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setHoveredEdge(null);
+                        stageEdit({
+                          source: e.source,
+                          port: e.port,
+                          previous: e.target,
+                          target: null,
+                        });
+                      }}
+                    >
+                      <X size={12} aria-hidden />
+                    </button>
+                  );
+                })}
                 {visible.map((node) => {
                   const pos = positions[node.id];
                   return (
@@ -1017,8 +1351,15 @@ function Explorer({
                       aria-label={node.title + " · " + node.type}
                       data-element={node.id}
                       data-compatible={compatible(node)}
+                      data-drop-hover={hoveredTarget === node.id}
                       data-active={selected === node.id}
-                      style={{ left: pos.x, top: pos.y }}
+                      style={{
+                        left: pos.x,
+                        top: pos.y,
+                        ["--drop-color" as string]: wire
+                          ? portColor(wire.port, true)
+                          : portColor(port, true),
+                      }}
                     >
                       <div
                         className="lt-grip"
@@ -1046,6 +1387,7 @@ function Explorer({
                             d.origin.y + (e.clientY - d.start.y) / displayZoom,
                           );
                           place((old) => ({ ...old, [node.id]: { x, y } }));
+                          setLayoutDirty(true);
                         }}
                       >
                         <span>{node.type}</span>
@@ -1087,6 +1429,7 @@ function Explorer({
                               y: Math.max(8, pos.y + delta[1]),
                             },
                           }));
+                          setLayoutDirty(true);
                         }}
                         title={node.title}
                         data-target={compatible(node)}
@@ -1101,67 +1444,119 @@ function Explorer({
                       >
                         {node.title}
                       </button>
-                      {outputs(node).map((key) => (
-                        <button
-                          key={key}
-                          className="lt-output"
-                          aria-description={
-                            "From " +
-                            node.title +
-                            ". Press Enter to choose a destination in the inspector."
-                          }
-                          aria-pressed={selected === node.id && port === key}
-                          onPointerDown={(event) => {
-                            if (event.button !== 0 || busy) return;
-                            start(node.id, key);
-                            openInspector();
-                            event.currentTarget.setPointerCapture(
-                              event.pointerId,
-                            );
-                            const from = {
-                              x: pos.x + 218,
-                              y: pos.y + 91 + outputs(node).indexOf(key) * 32,
-                            };
-                            setWire({ from, to: from });
-                          }}
-                          onPointerMove={(event) => {
-                            const rect = plane.current?.getBoundingClientRect();
-                            if (!wire || !rect) return;
-                            setWire({
-                              ...wire,
-                              to: {
+                      {outputs(node).map((key) => {
+                        const pinClr = portColor(key, true);
+                        const currentTarget = node.current[key]?.id;
+                        return (
+                          <button
+                            key={key}
+                            className="lt-output"
+                            style={{ ["--pin-color" as string]: pinClr }}
+                            aria-description={
+                              "From " +
+                              node.title +
+                              ". Drag to a compatible element to connect, Alt+click to disconnect, or press Enter for the inspector."
+                            }
+                            aria-pressed={selected === node.id && port === key}
+                            onPointerDown={(event) => {
+                              if (event.button !== 0 || busy) return;
+                              if (event.altKey && currentTarget) {
+                                event.preventDefault();
+                                stageEdit({
+                                  source: node.id,
+                                  port: key,
+                                  previous: currentTarget,
+                                  target: null,
+                                });
+                                return;
+                              }
+                              start(node.id, key);
+                              event.currentTarget.setPointerCapture(
+                                event.pointerId,
+                              );
+                              const from = {
+                                x: pos.x + 218,
+                                y: pos.y + 91 + outputs(node).indexOf(key) * 32,
+                              };
+                              setWire({
+                                source: node.id,
+                                port: key,
+                                from,
+                                to: from,
+                                moved: false,
+                              });
+                            }}
+                            onPointerMove={(event) => {
+                              const rect = plane.current?.getBoundingClientRect();
+                              if (!wire || !rect) return;
+                              const to = {
                                 x: (event.clientX - rect.left) / displayZoom,
                                 y: (event.clientY - rect.top) / displayZoom,
-                              },
-                            });
-                          }}
-                          onPointerCancel={() => setWire(null)}
-                          onLostPointerCapture={() => setWire(null)}
-                          onPointerUp={(event) => {
-                            setWire(null);
-                            const hit = document
-                              .elementFromPoint(event.clientX, event.clientY)
-                              ?.closest<HTMLElement>("[data-element]")
-                              ?.dataset.element;
-                            const n = hit && lookup.get(hit);
-                            if (n && compatible(n)) {
-                              setTarget(n.id);
-                              openInspector();
-                              status("Confirm the selected destination below.");
-                            } else if (hit && hit !== node.id) {
-                              status("Incompatible destination.");
-                            }
-                          }}
-                          onClick={(event) => {
-                            if (event.detail === 0) {
-                              start(node.id, key);
-                              openInspector(true);
-                            }
-                          }}
-                        >
-                          {label(key)}
-                        </button>
-                      ))}
+                              };
+                              const moved =
+                                wire.moved ||
+                                Math.hypot(
+                                  to.x - wire.from.x,
+                                  to.y - wire.from.y,
+                                ) > 6;
+                              setWire({ ...wire, to, moved });
+                              const hit = document
+                                .elementFromPoint(event.clientX, event.clientY)
+                                ?.closest<HTMLElement>("[data-element]")
+                                ?.dataset.element;
+                              const n = hit && lookup.get(hit);
+                              setHoveredTarget(
+                                n && compatible(n) ? n.id : null,
+                              );
+                            }}
+                            onPointerCancel={() => {
+                              setWire(null);
+                              setHoveredTarget(null);
+                            }}
+                            onLostPointerCapture={() => {
+                              setWire(null);
+                              setHoveredTarget(null);
+                            }}
+                            onPointerUp={(event) => {
+                              const activeWire = wire;
+                              setWire(null);
+                              setHoveredTarget(null);
+                              const hit = document
+                                .elementFromPoint(event.clientX, event.clientY)
+                                ?.closest<HTMLElement>("[data-element]")
+                                ?.dataset.element;
+                              const n = hit && lookup.get(hit);
+                              if (n && compatible(n)) {
+                                const prevId =
+                                  key === "depends_on"
+                                    ? null
+                                    : node.current[key]?.id || null;
+                                if (prevId !== n.id) {
+                                  stageEdit({
+                                    source: node.id,
+                                    port: key,
+                                    previous: prevId,
+                                    target: n.id,
+                                  });
+                                }
+                              } else if (hit && hit !== node.id) {
+                                status("Incompatible destination.");
+                              } else if (!activeWire?.moved) {
+                                openInspector();
+                              }
+                            }}
+                            onClick={(event) => {
+                              if (event.detail === 0) {
+                                start(node.id, key);
+                                openInspector(true);
+                              }
+                            }}
+                          >
+                            <span>{label(key)}</span>
+                            <span className="lt-pin" aria-hidden />
+                          </button>
+                        );
+                      })}
                     </article>
                   );
                 })}

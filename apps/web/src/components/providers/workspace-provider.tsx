@@ -49,6 +49,52 @@ interface WorkspaceContextValue {
   signOut: () => void;
 }
 
+const CONTEXT_STORAGE_KEY = "void_workspace_ctx_v1";
+
+function readStoredContext(): {
+  user: UserProfile;
+  workspaces: WorkspaceItem[];
+  activeWorkspaceId: string | null;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(CONTEXT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.user && Array.isArray(parsed?.workspaces) && parsed.workspaces.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writeStoredContext(
+  user: UserProfile,
+  workspaces: WorkspaceItem[],
+  activeWorkspaceId: string,
+) {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      CONTEXT_STORAGE_KEY,
+      JSON.stringify({ user, workspaces, activeWorkspaceId }),
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function clearStoredContext() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(CONTEXT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
@@ -67,14 +113,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadContext = useCallback(async () => {
-    // Hydrate synchronously from cache if available for instant page mount
+    // Hydrate synchronously from memory or sessionStorage for instant sidebar & page mount
     const cachedMe = ApiClient.getCached<UserProfile>("/auth/me");
     const cachedWs = ApiClient.getCached<WorkspaceItem[]>("/workspaces");
-    if (cachedMe && cachedWs && cachedWs.length > 0) {
-      setUser(cachedMe);
-      setWorkspaces(cachedWs);
-      const savedId = ApiClient.getActiveWorkspaceId();
-      const matched = cachedWs.find((w) => w.id === savedId) || cachedWs[0];
+    const stored = (!cachedMe || !cachedWs?.length) ? readStoredContext() : null;
+    const initialMe = cachedMe || stored?.user || null;
+    const initialWs = (cachedWs && cachedWs.length > 0 ? cachedWs : stored?.workspaces) || [];
+
+    if (initialMe && initialWs.length > 0) {
+      setUser(initialMe);
+      setWorkspaces(initialWs);
+      const savedId = ApiClient.getActiveWorkspaceId() || stored?.activeWorkspaceId;
+      const matched = initialWs.find((w) => w.id === savedId) || initialWs[0];
       setActiveIdState(matched.id);
       setLoading(false);
       warmWorkspaceRoutes(matched.id);
@@ -87,6 +137,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ]);
 
       if (!meRes.success || !meRes.data) {
+        clearStoredContext();
         ApiClient.clearTokens();
         router.replace("/login");
         return;
@@ -96,6 +147,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       const list = wsRes.success && wsRes.data ? wsRes.data : [];
       if (list.length === 0) {
+        clearStoredContext();
         router.replace("/onboarding/workspace");
         return;
       }
@@ -105,6 +157,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const matched = list.find((w) => w.id === savedId) || list[0];
       setActiveIdState(matched.id);
       ApiClient.setActiveWorkspaceId(matched.id);
+      writeStoredContext(meRes.data, list, matched.id);
       warmWorkspaceRoutes(matched.id);
     } catch {
       router.replace("/login");
@@ -120,9 +173,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const setActiveWorkspaceId = (id: string) => {
     setActiveIdState(id);
     ApiClient.setActiveWorkspaceId(id);
+    if (user && workspaces.length > 0) {
+      writeStoredContext(user, workspaces, id);
+    }
   };
 
   const signOut = () => {
+    clearStoredContext();
     ApiClient.clearTokens();
     router.push("/login");
   };
@@ -144,6 +201,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           });
           if (!result.success || !result.data) throw new Error(result.error?.message ?? "Developer access could not be changed.");
           setUser(result.data);
+          if (workspaces.length > 0 && activeWorkspace) {
+            writeStoredContext(result.data, workspaces, activeWorkspace.id);
+          }
         },
         signOut,
       }}

@@ -734,11 +734,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <div className="mb-2 px-2 text-sm font-semibold tracking-wide text-text-primary">Developer</div>
                   <div className="space-y-0.5">
                     <Link href="/dashboard/developer" className={navItemClass("/dashboard/developer")}>
-                      <Code2 aria-hidden className="size-4 text-text-muted" /> Publisher overview
+                      <Code2 aria-hidden className="size-4 text-text-muted" />
+                      <span>Publisher overview</span>
                     </Link>
-                    <Link href="/dashboard/developer#repositories" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">GitHub repositories</Link>
-                    <Link href="/dashboard/developer#submit-release" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">Submit release</Link>
-                    <Link href="/dashboard/developer#release-history" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-text-secondary hover:bg-surface-hover">Release history</Link>
                   </div>
                 </div>
               )}
@@ -760,12 +758,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 </button>
                 {openSections.workspace && (
                   <div className="space-y-0.5">
-                    {activeWorkspace && user && (
-                      <Link href="/dashboard/lattice" className={navItemClass("/dashboard/lattice")}>
-                        <Network className="w-4 h-4 text-text-muted" />
-                        <span>Lattice</span>
-                      </Link>
-                    )}
+                    <Link href="/dashboard/lattice" className={navItemClass("/dashboard/lattice")}>
+                      <Network className="w-4 h-4 text-text-muted" />
+                      <span>Lattice</span>
+                    </Link>
                     <Link href="/dashboard/projects" className={navItemClass("/dashboard/projects")}>
                       <FolderKanban className="w-4 h-4 text-text-muted" />
                       <span>Projects</span>
