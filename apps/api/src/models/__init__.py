@@ -111,3 +111,5 @@ __all__ = [
     "Notification",
     "ScheduledJob",
 ]
+
+from src.models import lattice

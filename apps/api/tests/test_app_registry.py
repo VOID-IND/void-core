@@ -855,6 +855,11 @@ async def test_note_board_uses_isolated_host_partitions_and_project_permissions(
     ), 201)
     assert data(await registry.client.get(project_notes, headers=viewer, params=first_params))["items"] == [project_note]
     assert data(await registry.client.get(project_notes, headers=manager, params=second_params))["items"] == []
+    direct_note = f"{project_notes}/{project_note['id']}"
+    assert data(await registry.client.get(direct_note, headers=viewer, params=first_params)) == project_note
+    assert (await registry.client.get(direct_note, headers=manager, params=second_params)).status_code == 404
+    assert (await registry.client.get(direct_note, headers=viewer, params=second_params)).status_code == 403
+    assert (await registry.client.get(f"{workspace_notes}/{project_note['id']}", headers=manager)).status_code == 404
     assert (await registry.client.delete(f"{project_notes}/{project_note['id']}", headers=manager,
                                          params=second_params)).status_code == 404
     assert (await registry.client.put(f"{project_notes}/{workspace_note['id']}", headers=manager,
@@ -883,6 +888,7 @@ async def test_note_board_uses_isolated_host_partitions_and_project_permissions(
     revoke = f"{ROOT}/publishers/{publisher['id']}/versions/{release['id']}/artifact/revoke"
     data(await registry.client.post(revoke, headers=session_headers(registry.publisher)))
     assert data(await registry.client.get(modules, headers=manager))["items"] == []
+    assert (await registry.client.get(direct_note, headers=viewer, params=first_params)).status_code == 404
     assert (await registry.client.get(project_notes, headers=viewer, params=first_params)).status_code == 404
 
 

@@ -3,7 +3,7 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, true
 from fastapi import HTTPException, status
 from src.models.task import Task, TaskDependency, TaskAssignee
 from src.models.user import User
@@ -172,16 +172,25 @@ class TaskService:
                 detail="Cannot link tasks across different workspaces",
             )
 
-        # Fetch all existing dependencies in workspace to verify acyclicity
-        stmt = (
-            select(TaskDependency.dependent_task_id, TaskDependency.prerequisite_task_id)
-            .join(Task, Task.id == TaskDependency.dependent_task_id)
-            .where(Task.workspace_id == dependent_task.workspace_id)
-        )
-        res = await self.db.execute(stmt)
-        edges = [(row[0], row[1]) for row in res.all()]
-
-        if detect_dependency_cycle(edges, dependent_task.id, prerequisite_task.id):
+        # Serialize cycle checks with other graph writers in the same workspace.
+        from src.models.workspace import Workspace
+        await self.db.execute(select(Workspace.id).where(
+            Workspace.id == dependent_task.workspace_id).with_for_update())
+        # Follow only the proposed prerequisite's ancestors. UNION deduplicates
+        # shared ancestors and terminates even if old imports contain cycles.
+        reachable = select(Task.id.label("id")).where(
+            Task.id == prerequisite_task.id, Task.workspace_id == dependent_task.workspace_id
+        ).cte("reachable", recursive=True)
+        # Keep each lookup correlated to its frontier ID. This prevents a
+        # full task/dependency join for every hop on a long narrow chain.
+        parents = (select(Task.id)
+                   .select_from(TaskDependency)
+                   .join(Task, Task.id == TaskDependency.prerequisite_task_id)
+                   .where(TaskDependency.dependent_task_id == reachable.c.id,
+                          Task.workspace_id == dependent_task.workspace_id)
+                   .correlate(reachable).offset(0).lateral())
+        reachable = reachable.union(select(parents.c.id).select_from(reachable).join(parents, true()))
+        if await self.db.scalar(select(reachable.c.id).where(reachable.c.id == dependent_task.id).limit(1)):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Circular task dependency detected",

@@ -51,6 +51,8 @@ test("host binds the project to every operation and retries human session refres
   await host.board("workspace", "installation", "canvas", "project").list();
   const expected = "https://void.example/api/v1/extension-host/workspaces/workspace/modules/installation/canvas/notes?project_id=project";
   assert.deepEqual(requests, [[expected, "Bearer old"], [expected, "Bearer renewed"]]);
+  await host.board("workspace", "installation", "canvas", "project").get("record");
+  assert.deepEqual(requests.at(-1), [expected.replace("notes?", "notes/record?"), "Bearer renewed"]);
   assert.throws(() => createVoidTransport({ baseUrl: "http://void.example", getToken: () => token }), TypeError);
   const send = createVoidTransport({ baseUrl: "https://void.example", getToken: () => token });
   await assert.rejects(send("//example.org/path"), TypeError);

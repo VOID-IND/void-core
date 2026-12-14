@@ -32,6 +32,9 @@ rm "$demo/pg-password"
 pg_ctl -D "$demo/postgres" -l "$demo/postgres.log" -o "-h 127.0.0.1 -p $pg_port -k $demo" start -w
 createdb -h 127.0.0.1 -p "$pg_port" -U void_canvas void_canvas_demo
 
+if [[ "${VOID_LATTICE_DEMO:-0}" == 1 ]]; then
+  export LATTICE_DISTRIBUTED_ENABLED=true
+fi
 export ENVIRONMENT=development PRIVATE_APP_REGISTRY_ENABLED=true JWT_SECRET_KEY
 JWT_SECRET_KEY=$(openssl rand -hex 32)
 export DATABASE_URL="postgresql+asyncpg://void_canvas:$PGPASSWORD@127.0.0.1:$pg_port/void_canvas_demo"
@@ -42,11 +45,15 @@ export NEXT_PUBLIC_PRIVATE_APP_HOST_ENABLED=true NEXT_PUBLIC_LOCAL_APP_CATALOG_E
 export SUPABASE_URL= SUPABASE_ANON_KEY= SUPABASE_SERVICE_ROLE_KEY= GEMINI_API_KEY= VOID_AGENT_PASSWORD=
 export GOOGLE_CLIENT_ID= GOOGLE_CLIENT_SECRET= RESEND_API_KEY= SMTP_HOST=
 export SANDBOXED_EXTENSION_UI_ENABLED=false NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED=false
+if [[ "${VOID_LATTICE_DEMO:-0}" == 1 && -f ../apps/orbit-repository/void.manifest.json ]]; then
+  export SANDBOXED_EXTENSION_UI_ENABLED=true NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED=true
+fi
 if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
   export SANDBOXED_EXTENSION_UI_ENABLED=true NEXT_PUBLIC_SANDBOXED_EXTENSION_UI_ENABLED=true
   node apps/api/tests/fixtures/sandbox-panel/stage.mjs "$demo/sandbox-panel"
 fi
 
+export CENTRAL_MARKETPLACE_ENABLED=false NEXT_PUBLIC_CENTRAL_MARKETPLACE_ENABLED=false HOSTED_EXTENSION_PLATFORM_ENABLED=false
 export PRIVATE_MARKETPLACE_ENABLED=false NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=false
 export DEVELOPER_PORTAL_ENABLED=false NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=false
 export GITHUB_BUILDS_ENABLED=false NEXT_PUBLIC_GITHUB_BUILDS_ENABLED=false
@@ -73,9 +80,9 @@ if [[ "${VOID_CANVAS_INTELLIGENCE_DEMO:-0}" == 1 ]]; then
   printf 'Local Intelligence unlock password: %s\n' "$VOID_AGENT_PASSWORD"
 fi
 
-(cd apps/api && .venv/bin/alembic upgrade head)
+(cd apps/api && .venv/bin/python -m alembic upgrade head)
 read -r workspace_a workspace_b seed_token <<< "$(PYTHONPATH=apps/api apps/api/.venv/bin/python examples/orbit-canvas/seed_local.py)"
-PYTHONPATH=apps/api apps/api/.venv/bin/uvicorn --app-dir "$api_dir" "$api_app" --host 127.0.0.1 --port "$api_port" > "$demo/api.log" 2>&1 &
+PYTHONPATH=apps/api apps/api/.venv/bin/python -m uvicorn --app-dir "$api_dir" "$api_app" --host 127.0.0.1 --port "$api_port" > "$demo/api.log" 2>&1 &
 api_pid=$!
 
 for attempt in $(seq 1 60); do
@@ -97,7 +104,15 @@ else
   for workspace in "$workspace_a" "$workspace_b"; do
     VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
       examples/orbit-canvas "$NEXT_PUBLIC_API_URL" "$workspace"
-    if [[ "$SANDBOXED_EXTENSION_UI_ENABLED" == true ]]; then
+    if [[ "${VOID_LATTICE_DEMO:-0}" == 1 ]]; then
+      for app in ../apps/orbit-snippets ../apps/orbit-repository; do
+        if [[ -f "$app/void.manifest.json" ]]; then
+          VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
+            "$app" "$NEXT_PUBLIC_API_URL" "$workspace"
+        fi
+      done
+    fi
+    if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
       VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
         "$demo/sandbox-panel" "$NEXT_PUBLIC_API_URL" "$workspace"
     fi
@@ -107,8 +122,9 @@ fi
 printf '\nOpen %s/login\nLocal login: canvas-owner@example.com / void-local-canvas\nLogs: %s\n\n' "$NEXT_PUBLIC_APP_URL" "$demo"
 web_dir=apps/web
 if [[ "${VOID_CANVAS_INTELLIGENCE_DEMO:-0}" == 1 ]]; then
-  web_dir="$demo/web"
-  mkdir "$web_dir"
+  web_dir="$demo/apps/web"
+  mkdir -p "$web_dir" "$demo/packages/app-specification"
+  cp packages/app-specification/manifest-v1.schema.json "$demo/packages/app-specification/"
   cp -R apps/web/{src,public} "$web_dir/"
   cp apps/web/{next.config.ts,next-env.d.ts,package.json,postcss.config.mjs,tailwind.config.ts,tsconfig.json} "$web_dir/"
   ln -s "$PWD/apps/web/node_modules" "$web_dir/node_modules"

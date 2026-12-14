@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { centralMarketplaceEnabled, developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Network,
   FolderKanban,
   LayoutPanelTop,
   Code2,
@@ -759,6 +760,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 </button>
                 {openSections.workspace && (
                   <div className="space-y-0.5">
+                    {activeWorkspace && user && (
+                      <Link href="/dashboard/lattice" className={navItemClass("/dashboard/lattice")}>
+                        <Network className="w-4 h-4 text-text-muted" />
+                        <span>Lattice</span>
+                      </Link>
+                    )}
                     <Link href="/dashboard/projects" className={navItemClass("/dashboard/projects")}>
                       <FolderKanban className="w-4 h-4 text-text-muted" />
                       <span>Projects</span>

@@ -126,7 +126,10 @@ export function createHostClient(options) {
     },
     board(workspaceId, installationId, moduleId, projectId) {
       const path = `${root(workspaceId)}/${segment(installationId)}/${segment(moduleId)}/notes`;
-      return records(request, path, { project_id: projectId });
+      return {
+        ...records(request, path, { project_id: projectId }),
+        get: (id) => request(`${path}/${segment(id)}` + query({ project_id: projectId })),
+      };
     },
   };
 }

@@ -37,6 +37,29 @@ async def seed() -> None:
         workspaces = WorkspaceService(db)
         first = await workspaces.create_workspace(user.id, "Canvas Lab A", "canvas-lab-a")
         second = await workspaces.create_workspace(user.id, "Canvas Lab B", "canvas-lab-b")
+        if os.getenv("VOID_LATTICE_DEMO") == "1":
+            from src.models import Project, Research, Task
+            common = dict(workspace_id=first.id, created_by=user.id)
+            project = Project(name="Atlas", slug="atlas", **common)
+            db.add_all([project, Project(name="Beacon", slug="beacon", **common)])
+            await db.flush()
+            db.add_all([
+                Research(title="Field observations", slug="field", project_id=project.id, **common),
+                Task(title="Plan beta test", project_id=project.id, **common),
+                Task(title="Interview testers", project_id=project.id, **common),
+            ])
+            if os.getenv("VOID_LATTICE_SCALE") == "1":
+                from sqlalchemy import insert
+                seed = dict(workspace_id=second.id, created_by=user.id)
+                projects = [Project(**seed, name=f"Portfolio {i}", slug=f"p-{i}") for i in range(100)]
+                db.add_all(projects)
+                await db.flush()
+                for start in range(0, 10000, 1000):
+                    await db.execute(insert(Research), [
+                        dict(**seed, title=f"Field study {i:05d}", slug=f"study-{i}",
+                             project_id=projects[i//100].id)
+                        for i in range(start, start+1000)
+                    ])
         publisher_email = EMAIL
         if settings.marketplace_available:
             publisher_email = "marketplace-publisher@example.com"

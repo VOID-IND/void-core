@@ -97,3 +97,7 @@
 11. [MARKDOWN_AND_RESEARCH.md](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/features/MARKDOWN_AND_RESEARCH.md) — Centralized Markdown, Tiptap, KaTeX, Mermaid, sanitization, and data-repair spec.
 12. [ADR_INDEX.md](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/ADR_INDEX.md) — Architecture Decision Records index (ADR 0001–0007).
 13. [FEATURE_MATRIX.md](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/state/FEATURE_MATRIX.md) — Requirement traceability matrix with stable requirement identifiers.
+
+## VOID Lattice · local preview · 2026-12-14
+
+[Architecture, demo and release gates](../architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.

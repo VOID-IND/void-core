@@ -78,3 +78,7 @@ At the conclusion of an implementation turn or feature:
 ## Public website
 
 For public site work, read [VOID public identity](docs/design/PUBLIC_BRAND_IDENTITY.md) and [public website and documentation architecture](docs/architecture/PUBLIC_WEBSITE_ARCHITECTURE.md). Machine-readable exports must use the reviewed public content module.
+
+## VOID Lattice · local preview · 2026-12-14
+
+[Architecture, demo and release gates](docs/architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.

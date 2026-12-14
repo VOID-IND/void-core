@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
+    LATTICE_DISTRIBUTED_ENABLED: bool = False
     PRIVATE_APP_REGISTRY_ENABLED: bool = False
     SANDBOXED_EXTENSION_UI_ENABLED: bool = False
     PRIVATE_MARKETPLACE_ENABLED: bool = False

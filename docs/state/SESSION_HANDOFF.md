@@ -173,3 +173,7 @@
 - Always check `AGENTS.md` (or `CLAUDE.md`) and `docs/design/DESIGN_SYSTEM.md` + `docs/design/DESIGN_TOKENS.md` before modifying UI.
 - Never use raw `zinc-*` colors or arbitrary gradients; use `bg-canvas`, `bg-surface-primary`, `border-border-primary`, `text-text-primary`, etc.
 - Both backend (`markdown_service.py`) and frontend (`markdown-to-html.ts`) sanitize HTML before storage and rendering — keep `nh3` and `DOMPurify`/`rehype-sanitize` allowlists in sync if adding new editor extensions.
+
+## VOID Lattice · local preview · 2026-12-14
+
+[Architecture, demo and release gates](../architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.

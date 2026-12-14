@@ -137,6 +137,59 @@
       "title": "Contribution",
       "type": "object"
     },
+    "ElementProvider": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "moduleId": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Moduleid",
+          "type": "string"
+        },
+        "collection": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Collection",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Type",
+          "type": "string"
+        },
+        "primitive": {
+          "enum": [
+            "visual",
+            "document",
+            "entity",
+            "dataset"
+          ],
+          "title": "Primitive",
+          "type": "string"
+        },
+        "titleField": {
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+          "title": "Titlefield",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "moduleId",
+        "collection",
+        "type",
+        "primitive",
+        "titleField"
+      ],
+      "title": "ElementProvider",
+      "type": "object"
+    },
     "KnowledgeProvider": {
       "additionalProperties": false,
       "properties": {
@@ -192,7 +245,8 @@
               "tools:discover",
               "tools:invoke",
               "knowledge:read",
-              "intelligence:read"
+              "intelligence:read",
+              "lattice:read"
             ],
             "type": "string"
           },
@@ -389,6 +443,14 @@
       },
       "maxItems": 16,
       "title": "Tools",
+      "type": "array"
+    },
+    "elements": {
+      "items": {
+        "$ref": "#/$defs/ElementProvider"
+      },
+      "maxItems": 8,
+      "title": "Elements",
       "type": "array"
     },
     "knowledgeProviders": {

@@ -38,7 +38,7 @@ Title = Annotated[
 ]
 Scope = Literal[
     "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke",
-    "knowledge:read", "intelligence:read",
+    "knowledge:read", "intelligence:read", "lattice:read",
 ]
 MAX_SCOPES = 8
 RecordField = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")]
@@ -158,6 +158,23 @@ class Runtime(ManifestModel):
     type: Literal["declarative"]
 
 
+class ElementProvider(ManifestModel):
+    version: Literal[1]
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def validate_version(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("VEP version must be an integer")
+        return value
+
+    moduleId: Slug
+    collection: Slug
+    type: Slug
+    primitive: Literal["visual", "document", "entity", "dataset"]
+    titleField: RecordField
+
+
 class ExtensionManifest(ManifestModel):
     manifestVersion: Literal[1]
     id: AppId
@@ -169,6 +186,7 @@ class ExtensionManifest(ManifestModel):
     platformApi: PlatformCompatibility
     modules: Annotated[list[Contribution], Field(max_length=16)]
     tools: Annotated[list[ToolContribution], Field(max_length=16)] = Field(default_factory=list)
+    elements: Annotated[list[ElementProvider], Field(max_length=8)] = Field(default_factory=list)
     knowledgeProviders: Annotated[list[KnowledgeProvider], Field(max_length=16)] = Field(default_factory=list)
     permissions: Permissions
     runtime: Runtime
@@ -176,7 +194,7 @@ class ExtensionManifest(ManifestModel):
 
     def canonical_document(self) -> dict:
         """Keep omitted optional declarations out of immutable v1 digests."""
-        exclude = {key for key in ("tools", "knowledgeProviders") if not getattr(self, key)}
+        exclude = {key for key in ("tools", "knowledgeProviders", "elements") if not getattr(self, key)}
         return self.model_dump(mode="json", exclude_none=True, exclude=exclude)
 
     @field_validator("manifestVersion", mode="before")
@@ -206,6 +224,20 @@ class ExtensionManifest(ManifestModel):
             raise ValueError("a release requires a module, tool or knowledge provider")
         scopes = self.permissions.scopes
         names = {collection.name for collection in self.storage.collections}
+        _unique([item.moduleId for item in self.elements], "element modules")
+        if bool(self.elements) != ("lattice:read" in scopes):
+            raise ValueError("elements require explicit lattice:read consent")
+        modules = {module.id: module for module in self.modules}
+        bindings = {(modules[item.moduleId].type, item.collection)
+                    for item in self.elements if item.moduleId in modules}
+        if len(bindings) != len(self.elements):
+            raise ValueError("each storage partition must have one element mapping")
+        for item in self.elements:
+            module = modules.get(item.moduleId)
+            if not module or item.collection not in names or "storage:read" not in scopes:
+                raise ValueError("elements require a module and a readable collection")
+            if module.type == "project.tab" and "projects:read" not in scopes:
+                raise ValueError("project elements require projects:read")
         if bool(self.knowledgeProviders) != ("knowledge:read" in scopes):
             raise ValueError("knowledge providers and knowledge:read must be used together")
         if self.knowledgeProviders and (

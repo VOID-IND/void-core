@@ -56,7 +56,11 @@ interface ContextOptions {
   tasks: ContextTaskOption[];
 }
 
+type GraphEndpoint = { id: string; title: string; type: string };
+type GraphCitation = { label: string; relation: string; source: GraphEndpoint; target: GraphEndpoint };
+
 interface ChatMessage {
+  graphSources?: GraphCitation[];
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -133,6 +137,8 @@ export default function VoidAiPage() {
   const [chats, setChats] = useState<StoredChatSession[]>([]);
   const [activeChatId, setActiveChatId] = useState<string>("");
   const [historyOpen, setHistoryOpen] = useState<boolean>(true);
+  const [useGraph, setUseGraph] = useState(false);
+  useEffect(() => setUseGraph(false), [activeWorkspace?.id, activeChatId]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [storageWarningOpen, setStorageWarningOpen] = useState(false);
@@ -535,6 +541,8 @@ export default function VoidAiPage() {
         model: string;
         used_rag: boolean;
         context_summary?: string | null;
+        used_lattice: boolean;
+        lattice_citations: GraphCitation[];
         used_app_knowledge: boolean;
         citations: KnowledgeCitation[];
       }>(`/ai/chat?workspace_id=${activeWorkspace.id}`, {
@@ -547,6 +555,7 @@ export default function VoidAiPage() {
           context:
             updatedChat.mode === "rag"
               ? {
+                  lattice_id: useGraph ? updatedChat.taskId || updatedChat.competitionId || updatedChat.projectId || null : null,
                   project_id: updatedChat.projectId || null,
                   competition_id: updatedChat.competitionId || null,
                   task_id: updatedChat.taskId || null,
@@ -571,8 +580,9 @@ export default function VoidAiPage() {
             : res.error?.message || "Failed to generate a response.",
         model: res.data?.model || updatedChat.model,
         contextSummary: res.data?.context_summary || null,
-        usedAppKnowledge: res.data?.used_app_knowledge,
-        sourcedFor: res.data?.used_app_knowledge ? storageKey ?? undefined : undefined,
+        usedAppKnowledge: res.data?.used_app_knowledge || res.data?.used_lattice,
+        graphSources: res.data?.lattice_citations,
+        sourcedFor: res.data?.used_app_knowledge || res.data?.used_lattice ? storageKey ?? undefined : undefined,
         citations: res.data?.citations,
         createdAt: new Date().toISOString(),
       };
@@ -749,6 +759,11 @@ export default function VoidAiPage() {
           {/* Hierarchical Context Dropdowns in the Same Row */}
           {activeChat.mode === "rag" && (
             <>
+              <label className="flex items-center gap-1 text-xs whitespace-nowrap" title="Use Core relationships for the selected task, competition or project">
+                <input type="checkbox" checked={useGraph} onChange={e=>setUseGraph(e.target.checked)}
+                  disabled={!activeChat.taskId && !activeChat.competitionId && !activeChat.projectId}/>
+                Lattice
+              </label>
               <select
                 value={activeChat.projectId}
                 onChange={(e) => handleSelectProject(e.target.value)}
@@ -851,6 +866,12 @@ export default function VoidAiPage() {
                   {msg.usedAppKnowledge ? (
                     <>
                       <p className="whitespace-pre-wrap break-words text-sm">{msg.content}</p>
+                      {msg.graphSources?.map(citation=>(
+                        <a className="block mt-2 text-xs underline" key={citation.label}
+                          href={`/dashboard/lattice?focus=${citation.source.id}`}>
+                          [{citation.label}] {citation.source.title} → {citation.relation.replaceAll("_"," ")} → {citation.target.title}
+                        </a>
+                      ))}
                       {!!msg.citations?.length && <KnowledgeCitations citations={msg.citations} agentToken={agentToken} />}
                     </>
                   ) : msg.role === "assistant" ? (

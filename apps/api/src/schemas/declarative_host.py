@@ -66,6 +66,7 @@ class HostedModule(RegistryRequest):
     lanes: list[BoardLane]
     type: Literal["note-board", "whiteboard", "sandbox-worker"]
     installation_revision: int
+    lattice_enabled: bool = False
     can_write: bool
 
 
@@ -85,18 +86,47 @@ class BoardNote(RegistryRequest):
     lane: Slug
 
 
-Coordinate = Annotated[int, Field(strict=True, ge=0, le=1000)]
+Coordinate = Annotated[int | float, Field(ge=-1000000, le=1000000)]
+Color = Annotated[str, StringConstraints(max_length=32)]
+
+
+class StrokePoint(RegistryRequest):
+    x: Coordinate
+    y: Coordinate
+
+
+class BoardViewport(RegistryRequest):
+    scrollX: Coordinate | None = None
+    scrollY: Coordinate | None = None
+    zoom: float | None = Field(None, ge=0.1, le=10)
+    gridEnabled: bool | None = None
+    viewBackgroundColor: Color | None = None
 
 
 class WhiteboardElement(RegistryRequest):
-    kind: Literal["rectangle", "ellipse", "text", "line", "arrow"]
+    kind: Literal["rectangle", "ellipse", "text", "line", "arrow", "diamond", "freedraw"]
+    id: Annotated[str, StringConstraints(max_length=64)] | None = None
+    strokeColor: Color | None = None
+    backgroundColor: Color | None = None
+    fillStyle: Literal["solid", "hachure", "cross-hatch"] | None = None
+    strokeWidth: float | None = Field(None, ge=1, le=16)
+    strokeStyle: Literal["solid", "dashed", "dotted"] | None = None
+    roughness: float | None = Field(None, ge=0, le=3)
+    opacity: float | None = Field(None, ge=0, le=100)
+    fontSize: float | None = Field(None, ge=8, le=96)
+    fontFamily: Literal["sans", "mono", "hand"] | None = None
+    roundness: bool | None = None
+    angle: float | None = Field(None, ge=-360, le=360)
+    locked: bool | None = None
+    points: list[StrokePoint] | None = Field(None, max_length=250)
     x: Coordinate
     y: Coordinate
     x2: Coordinate
     y2: Coordinate
-    text: Annotated[str, StringConstraints(max_length=80)]
+    text: Annotated[str, StringConstraints(max_length=500)]
 
 
 class Whiteboard(RegistryRequest):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-    elements: Annotated[list[WhiteboardElement], Field(max_length=40)]
+    appState: BoardViewport | None = None
+    elements: Annotated[list[WhiteboardElement], Field(max_length=200)]

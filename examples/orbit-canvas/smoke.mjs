@@ -61,8 +61,7 @@ async function install(capturePermissions = false, version = "0.3.0") {
   }
   await button("Approve and install").click();
   await page.getByText("ORBIT Canvas installed.", { exact: true }).waitFor();
-  await link("My Apps").click();
-  await page.getByRole("region", { name: "Installed apps" }).getByRole("link", { name: "Open", exact: true }).click();
+  await boardLink.click();
   await page.getByText("No whiteboards yet.", { exact: true }).waitFor();
 }
 
@@ -142,6 +141,67 @@ try {
   await button("Canvas Lab A (owner)").waitFor();
   const alerts = button("Dismiss notification prompt");
   if (await alerts.isVisible()) await alerts.click();
+  if (process.env.VOID_LATTICE_DEMO === "1") {
+    await install();
+    await createBoard("Atlas map");
+    await button("Rectangle").click();
+    await button("Place at center").click();
+    await saveBoard();
+    await page.locator("summary").filter({hasText:"Lattice"}).click();
+    await page.getByLabel("Reference type").selectOption("research");
+    await page.getByLabel("Destination",{exact:true}).selectOption({label:"Field observations"});
+    await button("Connect").click();
+    await page.getByText("Reference saved.").waitFor();
+    await link("Lattice").click();
+    await button("Fit graph").click();
+    await button("research project").dragTo(button("Beacon"));
+    await page.getByText("Destination · Beacon").waitFor();
+    await button("Reconnect").click();
+    await page.getByText("Relationship saved.").waitFor();
+    await button("Undo research project").click();
+    await page.getByText("Relationship restored.").waitFor();
+    await button("research project").dragTo(button("Beacon"));
+    await page.getByText("Destination · Beacon").waitFor();
+    await button("Reconnect").click();
+    await page.getByText("Relationship saved.").waitFor();
+    await page.reload();
+    await button("research project").click();
+    await page.getByText("Current · Beacon").waitFor();
+    await page.getByLabel("Destination",{exact:true}).selectOption({label:"Atlas"});
+    await button("Reconnect").click();
+    await page.getByText("Relationship saved.").waitFor();
+    await page.locator(".lt-viewport").getByText("Atlas map",{exact:true}).click();
+    await page.getByText("Trace across pages").click();
+    await page.locator("details[open]").getByLabel("Destination",{exact:true}).selectOption({label:"Atlas"});
+    await page.getByLabel("Path across pages").getByText("Field observations").waitFor();
+    const atlas=page.locator(".lt-viewport").getByText("Atlas",{exact:true});
+    const x=async()=> (await atlas.boundingBox()).x;
+    const before=await x();
+    await atlas.press("Shift+ArrowRight");
+    await page.getByText("My views",{exact:true}).click();
+    await page.getByLabel("View name").fill("Delivery");
+    await button("Save named view").click();
+    await page.getByText("View saved.",{exact:true}).waitFor();
+    assert.ok(await x()>before);
+    await page.reload();
+    await page.getByText("My views",{exact:true}).click();
+    await button("Delivery").click();
+    await page.waitForFunction(x=>document.querySelector('[title="Atlas"].lt-title')?.getBoundingClientRect().x>x,before);
+    if (intelligence) {
+      await page.goto(web+"/dashboard/ai");
+      await page.getByPlaceholder("Enter Void Agent password...").fill("void-local-intelligence");
+      await button("Unlock Void Agent").click();
+      await button("Continue").click();
+      await page.getByTitle("Scope to Project").selectOption({label:"Atlas"});
+      await page.getByRole("checkbox",{name:"Lattice"}).check();
+      const composer=page.getByPlaceholder(/Ask Void about/);
+      await composer.fill("What is linked to Atlas?");
+      await composer.press("Enter");
+      await page.locator('a[href*="lattice?focus="]').first().click();
+      await page.getByText("All elements",{exact:true}).waitFor();
+    }
+    console.log("Lattice browser flow passed.");
+  } else {
   await install(true);
   await createBoard("Workspace A architecture");
   const toolbar = page.getByRole("group", { name: "Drawing tools" });
@@ -201,7 +261,7 @@ try {
   await item("Workspace A architecture revised").waitFor();
   assert.equal(await item(recordB.data.title).count(), 0);
   await offerUpdate(responseA);
-  await link("My Apps").click();
+  await link("All Apps").click();
   await button("Review update").click();
   await page.getByRole("dialog", { name: "Update ORBIT Canvas to 0.3.1" }).waitFor();
   await button("Approve and update").click();
@@ -242,7 +302,7 @@ try {
     await button("Toggle sidebar").click();
   }
 
-  await link("My Apps").click();
+  await link("All Apps").click();
   await button("Disable").click();
   await page.getByText("ORBIT Canvas disabled.", { exact: true }).waitFor();
   await boardLink.waitFor({ state: "detached" });
@@ -265,12 +325,12 @@ try {
   await button("Create Project").click();
   await page.getByText("Core works without Canvas", { exact: true }).waitFor();
 
-  await link("My Apps").click();
+  await link("All Apps").click();
   await button("Enable").click();
   await page.getByText("ORBIT Canvas enabled.", { exact: true }).waitFor();
   await boardLink.click();
   await item("Workspace A architecture revised").waitFor();
-  await link("My Apps").click();
+  await link("All Apps").click();
   await button("Uninstall").click();
   await button("Uninstall app").click();
   await page.getByText("ORBIT Canvas uninstalled.", { exact: true }).waitFor();
@@ -285,6 +345,7 @@ try {
   await item("Workspace B plan").waitFor();
   console.log("Browser lifecycle passed: Market search, detail, consent, My Apps, drawing, update, isolation, disable, uninstall, and fresh reinstall.");
   if (intelligence) console.log("Intelligence passed: real Canvas text, keyboard citation, record identity, no saved answer, and revocation.");
+  }
 } catch (error) {
   console.error(error);
   if (screenshots) await page.screenshot({ path: join(screenshots, "failure.png"), timeout: 3000 }).catch(() => {});

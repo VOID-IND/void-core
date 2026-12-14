@@ -33,6 +33,7 @@ export interface HostedModule {
   installation_revision: number;
   lanes: { id: string; title: string }[];
   can_write: boolean;
+  lattice_enabled?: boolean;
 }
 export type WhiteboardElement = {
   id?: string;
@@ -90,7 +91,7 @@ export function createHostClient(options: ClientOptions): {
   };
   whiteboards(workspaceId: string, installationId: string, moduleId: string, projectId?: string):
     Pick<RecordClient<Whiteboard>, "list" | "create" | "replace"> & { get(id: string): Promise<RecordItem<Whiteboard>> };
-  board(workspaceId: string, installationId: string, moduleId: string, projectId?: string): RecordClient<BoardNote>;
+  board(workspaceId: string, installationId: string, moduleId: string, projectId?: string): RecordClient<BoardNote> & { get(id:string): Promise<RecordItem<BoardNote>> };
 };
 
 
@@ -106,4 +107,13 @@ export interface SandboxWorkerApi {
   render(controls: SandboxControl[]): void;
   onEvent(listener: (event: SandboxEvent) => void): void;
   storage: RecordClient<JsonObject> & { get(id: string): Promise<RecordItem<JsonObject>> };
+}
+
+export interface ElementProviderV1 {
+  version: 1;
+  moduleId: string;
+  collection: string;
+  type: string;
+  primitive: "visual" | "document" | "entity" | "dataset";
+  titleField: string;
 }

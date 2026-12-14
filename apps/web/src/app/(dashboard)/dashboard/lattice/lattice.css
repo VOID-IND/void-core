@@ -1,0 +1,234 @@
+.lattice {
+  padding: 20px;
+  color: #ededee;
+  font-size: 13px;
+}
+.lattice header,
+.lt-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.lattice h1 {
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.lattice header span,
+.lattice p {
+  color: #acb1bb;
+}
+.lattice :is(button, input, select) {
+  border: 1px solid #323338;
+  background: #191a1e;
+  padding: 8px 11px;
+  border-radius: 9px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.lattice button:hover,
+.lattice button[aria-pressed="true"] {
+  background: #2a3442;
+  color: white;
+}
+.lattice button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lt-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 255px;
+  border: 1px solid #303135;
+  border-radius: 17px;
+  overflow: hidden;
+}
+.lt-viewport {
+  overflow: auto;
+  height: 70svh;
+  background:
+    radial-gradient(#292b30 1px, transparent 1px) 0 0/18px 18px,
+    #0c0d0f;
+}
+.lattice article {
+  position: absolute;
+  width: 218px;
+  border: 1px solid #383c44;
+  background: #17191d;
+  border-radius: 13px;
+  box-shadow: 0 8px 22px #0005;
+  padding-bottom: 7px;
+}
+.lattice article[data-active="true"] {
+  border-color: #8bbcff;
+}
+.lt-grip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 31px;
+  padding: 0 12px;
+  background: #222832;
+  color: #b9d4ff;
+  font: 11px monospace;
+  border-radius: 12px 12px 0 0;
+  cursor: grab;
+  touch-action: none;
+}
+.lt-grip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lattice article button {
+  display: block;
+  width: 100%;
+  border: 0;
+  position: relative;
+  background: transparent;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lt-title {
+  height: 44px;
+  text-align: left;
+  font-weight: 600;
+  overflow: hidden;
+}
+.lt-title[data-target="true"] {
+  color: #85dfbd;
+  box-shadow: inset 0 0 0 1px #85dfbd;
+}
+.lt-output {
+  height: 32px;
+  text-align: right;
+  font-size: 12px;
+  color: #bbb;
+}
+.lt-output::after {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: 11px;
+  width: 11px;
+  height: 11px;
+  background: #91bcff;
+  border: 2px solid #161616;
+  border-radius: 50%;
+}
+.lattice aside {
+  background: #121316;
+  padding: 18px;
+  max-height: 70svh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.lattice aside button {
+  margin: 4px 4px 4px 0;
+}
+.lattice h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.lattice h3,
+.lattice fieldset {
+  border-top: 1px solid #333;
+  padding-top: 14px;
+  margin-top: 16px;
+}
+.lattice p {
+  margin: 9px 0;
+  line-height: 1.6;
+}
+@media (max-width: 800px) {
+  .lt-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lt-viewport {
+    height: 48svh;
+  }
+  .lattice {
+    padding: 10px;
+  }
+  .lattice aside {
+    max-height: none;
+  }
+}
+.lt-wire {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.lattice .lt-output {
+  touch-action: none;
+  cursor: crosshair;
+}
+.lattice article[data-compatible="true"]::before {
+  content: "";
+  position: absolute;
+  top: 46px;
+  left: -7px;
+  border: 2px solid #101011;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #85dfbd;
+  z-index: 1;
+}
+.lattice summary {
+  cursor: pointer;
+  padding: 9px 0;
+}
+.lt-views {
+  padding: 0 12px;
+  border: 1px solid #33353a;
+  border-radius: 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.lattice :focus-visible {
+  outline: 2px solid #b8d8ff;
+  outline-offset: 2px;
+}
+.lt-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px;
+  gap: 8px;
+  border-bottom: 1px solid #333;
+  background: #111;
+}
+.lt-list li span {
+  color: #c0c1c6;
+  overflow-wrap: anywhere;
+}
+.lt-list button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.lt-list button:first-of-type {
+  margin-right: auto;
+  font-weight: 600;
+}
+.lt-skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.lattice article:focus-within {
+  z-index: 4;
+}
+@media (forced-colors: active) {
+  .lattice article[data-active="true"],
+  .lattice [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+  .lattice svg path {
+    stroke: CanvasText;
+  }
+}

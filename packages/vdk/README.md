@@ -55,3 +55,16 @@ Add `knowledgeProviders[].retrieval` to the manifest using contract `version: 1`
 Request `knowledge:read`, `storage:read` and `intelligence:read`. Project modules also require `projects:read`. A workspace manager reviews the eligible collection declarations and approves the exact release. Intelligence applies the module's current user access policies during retrieval and when a citation is opened. [Provider contract and example](../../docs/architecture/EXTENSION_ARCHITECTURE.md#void-intelligence-retrieval-contract-v1)
 
 Run `pnpm --filter @void-platform/vdk test` for client and Canvas packaging checks. [fflate ZIP API](https://github.com/101arrowz/fflate/blob/master/docs/functions/zipSync.md)
+
+## VOID Element Protocol v1 · local preview
+
+For a declarative module backed by a collection, request storage:read and lattice:read. Project tabs also require projects:read. Add one mapping per module and storage partition to the manifest.
+
+```json
+{"elements":[{"version":1,"moduleId":"notes","collection":"notes","type":"note","primitive":"document","titleField":"title"}]}
+```
+
+The module ID and collection must match the packaged descriptor. Use a string title field. Types are qualified by the app ID. Supported primitives are visual, document, entity and dataset. Managers must approve a new artifact when mappings change. See [Lattice](../../docs/architecture/LATTICE.md).
+
+
+A hosted note board can reopen a mapped record with `host.board(workspaceId, installationId, moduleId, projectId).get(recordId)`. Preserve the original project ID. Discovery advertises `lattice_enabled` for eligible modules. The server rechecks access on each read. A sandbox worker cannot opt its collection into Lattice. See [the local integration guide](../../docs/architecture/LATTICE.md) for workspace and project examples.

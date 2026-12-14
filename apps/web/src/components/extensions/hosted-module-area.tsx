@@ -7,6 +7,7 @@ import {
 } from "@void-platform/vdk";
 import { Button } from "@/components/ui/button";
 import { host, useHostedModules } from "./extension-client";
+import { RecordLinks } from "./lattice-links";
 import { SandboxPanel } from "./sandbox-panel";
 import { WhiteboardModule } from "./whiteboard-module";
 
@@ -31,6 +32,7 @@ function NoteBoard({
     () => host.board(workspaceId, module.installation_id, module.module_id, projectId),
     [workspaceId, module.installation_id, module.module_id, projectId],
   );
+  const [linked, setLinked] = useState("");
   const [items, setItems] = useState<NoteRecord[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -41,9 +43,15 @@ function NoteBoard({
 
   useEffect(() => {
     let current = true;
-    board.list().then((page) => {
+    const id = new URLSearchParams(window.location.search).get("record");
+    setLinked("");
+    Promise.all([board.list(), id ? board.get(id).catch(() => null) : null]).then(([page, record]) => {
       if (!current) return;
-      setItems(page.items);
+      if (id && !record) setError("Linked note unavailable.");
+      if (record) {
+        setLinked(record.id);
+      }
+      setItems(record ? [record, ...page.items.filter(item => item.id !== record.id)] : page.items);
       setCursor(page.next_cursor);
       setLoaded(true);
     }).catch((err: unknown) => {
@@ -51,6 +59,10 @@ function NoteBoard({
     });
     return () => { current = false; };
   }, [board]);
+
+  useEffect(() => {
+    if (linked) document.getElementById("note-" + linked)?.focus();
+  }, [linked]);
 
   async function loadMore() {
     if (!cursor || busy) return;
@@ -176,7 +188,7 @@ function NoteBoard({
               <div className="min-h-24 space-y-2 p-3">
                 {lane.notes.length === 0 && <p className="px-1 py-2 text-sm text-text-secondary">No notes</p>}
                 {lane.notes.map((item) => (
-                  <article key={item.id} className="min-w-0 border border-border-primary bg-surface-secondary p-3">
+                  <article key={item.id} id={"note-"+item.id} tabIndex={-1} aria-label={item.data.title} className="min-w-0 focus:outline focus:outline-2 border border-border-primary bg-surface-secondary p-3">
                     <div className="flex items-start justify-between gap-2">
                       {module.can_write ? (
                         <button type="button" className={`min-w-0 break-words text-left text-sm font-medium text-text-primary ${focus}`}
@@ -195,6 +207,9 @@ function NoteBoard({
                         </button>
                       )}
                     </div>
+                    {module.lattice_enabled && (linked === item.id
+                      ? <RecordLinks workspace={workspaceId} id={item.id} />
+                      : <button className="text-xs underline" onClick={() => setLinked(item.id)}>Lattice links</button>)}
                     {item.data.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-secondary">{item.data.body}</p>}
                   </article>
                 ))}
@@ -224,6 +239,9 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
 }) {
   const query = useHostedModules(workspaceId, projectId);
   const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => {
+    if (projectId) setSelected(new URLSearchParams(window.location.search).get("app"));
+  }, [projectId]);
   const keyOf = (module: HostedModule) => `${module.installation_id}:${module.module_id}`;
   if (query.isPending) return projectId ? null : <p role="status" className="text-sm text-text-secondary">Loading apps…</p>;
   if (query.isError) return <p role="alert" className="text-sm text-semantic-danger">{message(query.error)}</p>;
@@ -234,6 +252,7 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
   if (!modules.length) return projectId ? null : <p className="text-sm text-text-secondary">No workspace apps are installed.</p>;
   return (
     <section
+      id={projectId ? "project-apps" : undefined}
       aria-label={projectId ? "Project apps" : "Workspace apps"}
       className={
         active?.type === "whiteboard" && moduleKey
@@ -261,11 +280,11 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
           module={active} workspaceId={workspaceId} />
       )}
       {active?.type === "whiteboard" && (
-        <WhiteboardModule key={`${keyOf(active)}:${active.version_id}`} module={active}
+        <WhiteboardModule key={`${workspaceId}:${projectId}:${keyOf(active)}:${active.installation_revision}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
       )}
       {active?.type === "note-board" && (
-        <NoteBoard key={`${keyOf(active)}:${active.version_id}`} module={active}
+        <NoteBoard key={`${workspaceId}:${projectId}:${keyOf(active)}:${active.installation_revision}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
       )}
     </section>

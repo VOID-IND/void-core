@@ -30,6 +30,20 @@ async function packageDirectory(directory) {
       !Array.isArray(manifest.storage?.collections) || manifest.storage.collections.length > 16) {
     throw new Error("Expected a VOID v1 manifest with a contribution and a storage collections array.");
   }
+  const elements = manifest.elements ?? [];
+  if (!Array.isArray(elements) || elements.length > 8 ||
+      Boolean(elements.length) !== Boolean(manifest.permissions?.scopes?.includes("lattice:read"))) {
+    throw new Error("Lattice requires an elements array and matching lattice:read consent.");
+  }
+  for (const element of elements) {
+    if (element?.version !== 1 || !manifest.modules.some(m => m.id === element.moduleId) ||
+        !manifest.storage.collections.some(c => c.name === element.collection) ||
+        !manifest.permissions.scopes.includes("storage:read") ||
+        !["entity", "visual", "document", "dataset"].includes(element.primitive) ||
+        typeof element.type !== "string" || typeof element.titleField !== "string") {
+      throw new Error("Invalid VEP v1 storage mapping.");
+    }
+  }
   for (const provider of providers) {
     const retrieval = provider?.retrieval;
     if (retrieval != null && (retrieval.version !== 1 || retrieval.kind !== "storage.collection")) {

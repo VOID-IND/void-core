@@ -156,11 +156,11 @@ async def _save_whiteboard(
     raw = await read_bounded_body(request, "application/json", MAX_RECORD_BYTES)
     try:
         # Parse through the strict shared record parser before normalizing the renderer's fields.
-        payload = Whiteboard.model_validate(json_object(raw))
+        payload = Whiteboard.model_validate(json_object(raw), strict=True)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid whiteboard document.") from exc
     record = await ExtensionStorageService(db).save(
-        board.storage, board.collection, canonical_json(payload.model_dump(mode="json")), record_id,
+        board.storage, board.collection, canonical_json(payload.model_dump(mode="json", exclude_none=True)), record_id,
     )
     return ResponseEnvelope(data=StorageRecordResponse.model_validate(record))
 

@@ -115,6 +115,7 @@ def verify_artifact(
 
             collection_schemas = {}
             module_collections = {}
+            sandbox_entries = set()
             collections = {collection.name for collection in manifest.storage.collections}
             for filename in sorted(expected - {"manifest.json"}):
                 raw_document = archive.read(filename)
@@ -131,9 +132,16 @@ def verify_artifact(
                         board.collection not in collections or "storage:read" not in manifest.permissions.scopes
                     ):
                         raise ValueError("A hosted module needs a declared collection and storage:read.")
+                    if isinstance(board, SandboxModule):
+                        sandbox_entries.add(filename)
                     if isinstance(board, SandboxModule) and (not allow_sandbox or filename in project_entries):
                         raise ValueError("Sandbox workers are available only for enabled local workspace pages.")
             module_entries = {module.id: module.entry for module in manifest.modules}
+            for element in manifest.elements:
+                if module_entries[element.moduleId] in sandbox_entries:
+                    raise ValueError("VEP v1 requires a declarative module.")
+                if module_collections.get(module_entries[element.moduleId]) != element.collection:
+                    raise ValueError("An element must use the collection bound to its hosted module.")
             for provider in manifest.knowledgeProviders:
                 if provider.retrieval is not None:
                     entry = module_entries[provider.retrieval.moduleId]

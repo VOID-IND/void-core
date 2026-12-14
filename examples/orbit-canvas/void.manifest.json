@@ -58,7 +58,8 @@
       "storage:read",
       "storage:write",
       "knowledge:read",
-      "intelligence:read"
+      "intelligence:read",
+      "lattice:read"
     ]
   },
   "runtime": {
@@ -72,5 +73,23 @@
         "schemaVersion": 1
       }
     ]
-  }
+  },
+  "elements": [
+    {
+      "version": 1,
+      "moduleId": "workspace-canvas",
+      "collection": "whiteboards",
+      "type": "whiteboard",
+      "primitive": "visual",
+      "titleField": "title"
+    },
+    {
+      "version": 1,
+      "moduleId": "project-canvas",
+      "collection": "whiteboards",
+      "type": "whiteboard",
+      "primitive": "visual",
+      "titleField": "title"
+    }
+  ]
 }

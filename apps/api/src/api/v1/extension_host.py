@@ -133,6 +133,17 @@ async def list_board_notes(
     ))
 
 
+@router.get(f"{NOTES}/{{record_id}}", response_model=ResponseEnvelope[StorageRecordResponse])
+async def read_board_note(
+    workspace_id: UUID, installation_id: UUID, module_id: Slug, record_id: UUID, actor: Actor, db: DB,
+    project_id: UUID | None = None,
+):
+    board = await DeclarativeHost(db).resolve(actor, workspace_id, installation_id, module_id, project_id)
+    require_module_type(board, "note-board")
+    record = await ExtensionStorageService(db).get(board.storage, board.collection, record_id)
+    return ResponseEnvelope(data=StorageRecordResponse.model_validate(record))
+
+
 @router.post(NOTES, response_model=ResponseEnvelope[StorageRecordResponse], status_code=201)
 async def create_board_note(
     workspace_id: UUID, installation_id: UUID, module_id: Slug, payload: BoardNote, actor: Actor, db: DB,

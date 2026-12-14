@@ -65,11 +65,15 @@ class DeclarativeHost:
     @staticmethod
     def _view(
         installation: WorkspaceAppInstallation, surface: HostSurface, module: Contribution, board: ModuleDescriptor,
+        manifest: ExtensionManifest,
     ) -> HostedModule:
         return HostedModule(
             installation_id=installation.id, version_id=installation.version_id, module_id=module.id,
             installation_revision=installation.revision,
             title=module.title, type=board.type, lanes=board.lanes if isinstance(board, BoardModule) else [],
+            lattice_enabled="lattice:read" in installation.approved_scopes and any(
+                item.moduleId == module.id for item in manifest.elements
+            ),
             can_write=surface.can_write and "storage:write" in installation.approved_scopes,
         )
 
@@ -112,7 +116,7 @@ class DeclarativeHost:
             for module in candidates:
                 board = boards.get(module.entry)
                 if board is not None and (not isinstance(board, SandboxModule) or settings.sandbox_ui_available):
-                    found.append(self._view(installation, surface, module, board))
+                    found.append(self._view(installation, surface, module, board, manifest))
         return found, cursor
 
     async def resolve(
@@ -178,7 +182,7 @@ class DeclarativeHost:
         else:
             context_key = surface.context_key
         return ResolvedBoard(
-            view=self._view(installation, surface, module, board),
+            view=self._view(installation, surface, module, board, manifest),
             storage=StorageContext(
                 workspace_id, installation.id, artifact_id, {board.collection: collections[board.collection]},
                 context_key=context_key,

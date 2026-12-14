@@ -58,3 +58,7 @@
 | **EXT-018** | Discover apps in Market and manage workspace installations in My Apps | `docs/decisions/0025-workspace-market-experience.md` | `Verified` | Workspace browse boundaries, listing withdrawal and fresh reinstall | Dashboard Market and My Apps | Extension platform |
 | **EXT-019** | Opt in to developer access and publish globally through a separate Control administrator | `docs/decisions/0026-central-marketplace-control.md`, `docs/decisions/0027-control-password-sign-in.md` | `Verified` | Throttled password sign-in, revocable admin session, disabled workspace approval, artifact pin and workspace install consent | Core integration tests and independent Control app | Extension platform |
 | **EXT-020** | Self-service public and private marketplace source linking | `docs/decisions/0028-marketplace-self-service-source.md` | `Verified` | Publisher proof, scoped GitHub installation access, approval recheck, reviewer-only archive | Local API, GitHub HTTP fixture and Control tests | Extension platform |
+
+## VOID Lattice · local preview · 2026-12-14
+
+[Architecture, demo and release gates](../architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.

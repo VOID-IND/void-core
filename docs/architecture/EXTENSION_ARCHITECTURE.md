@@ -227,3 +227,8 @@ The hosted API requires a production deployment, `HOSTED_EXTENSION_PLATFORM_ENAB
 Run `bash deploy/build-worker/stage.sh` to assemble a separate Vercel Daemon project containing the API worker code and VDK. Link that directory to the worker project. Set its `DATABASE_URL` to the backend's PostgreSQL database, apply migrations through `0022_build_logs`, and configure the same `HOSTED_EXTENSION_FRONTEND_ORIGIN`, repository mapping and read-only GitHub token as the API. Set `ENVIRONMENT=production`, `PRIVATE_APP_REGISTRY_ENABLED=true`, `PRIVATE_MARKETPLACE_ENABLED=true`, `DEVELOPER_PORTAL_ENABLED=true`, `GITHUB_BUILDS_ENABLED=true`, `HOSTED_EXTENSION_PLATFORM_ENABLED=true`, and `HOSTED_BUILD_WORKER_ENABLED=true` in the worker project. Enable the sandbox flag in the worker if the API permits sandbox artifacts.
 
 Deploy the worker project to production and check for its startup log. On the API project, enable `GITHUB_BUILDS_ENABLED` and `HOSTED_BUILD_WORKER_ENABLED` after the worker is running. Set `NEXT_PUBLIC_GITHUB_BUILDS_ENABLED` on the frontend and redeploy it. The daemon claims hosted jobs and the embedded localhost worker claims local jobs. See the [hosted platform ADR](../decisions/0020-hosted-extension-platform.md) and [Vercel Daemons documentation](https://vercel.com/docs/daemons).
+
+
+## Local VEP v1 integration
+
+See [Lattice](LATTICE.md) for the manifest binding, module consent, focused record retrieval, workspace filtering, local synchronization and benchmark results. ORBIT Snippets and ORBIT Repository exercise workspace notes and project-scoped notes independently. The latter's sandbox catalogue has no element mapping.

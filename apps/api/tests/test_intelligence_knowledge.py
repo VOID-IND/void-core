@@ -101,7 +101,7 @@ def model_boundary(monkeypatch):
         if boundary.before_response is not None:
             await boundary.before_response()
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [
-            {"text": "The plan is documented in [K1]. Hallucinated reference [K99]."},
+            {"text": getattr(boundary, "reply", "The plan is documented in [K1]. Hallucinated reference [K99].")},
         ]}}]})
 
     monkeypatch.setattr(ai_service, "get_available_gemini_models", models)
@@ -298,7 +298,7 @@ async def test_provider_timeout_and_failure_share_bounded_retrieval_without_hidi
 
 async def test_knowledge_releases_require_review_even_when_permissions_are_unchanged(registry, model_boundary):
     manifest, files = canvas_package()
-    legacy = {**manifest, "version": "0.2.0", "knowledgeProviders": [],
+    legacy = {**manifest, "version": "0.2.0", "elements": [], "knowledgeProviders": [],
               "permissions": {"scopes": ["projects:read", "storage:read", "storage:write"]}}
     publisher, _, _, old = await publish_canvas(registry, legacy, files)
     actor = registry.administrator
@@ -313,7 +313,7 @@ async def test_knowledge_releases_require_review_even_when_permissions_are_uncha
     assert not data(await ask(registry, registry.workspace, actor))["used_app_knowledge"]
     rejected = await update(release, artifact, old)
     assert rejected.status_code == 409 and set(rejected.json()["detail"]["added_scopes"]) == {
-        "knowledge:read", "intelligence:read",
+        "knowledge:read", "intelligence:read", "lattice:read",
     }
     installed = data(await update(release, artifact, old, approve=True))
     (citation,) = data(await ask(registry, registry.workspace, actor))["citations"]

@@ -37,6 +37,9 @@ async def _reminder_worker_loop() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     workers = []
+    if settings.local_extension_platform and settings.LATTICE_DISTRIBUTED_ENABLED:
+        from src.services.lattice_live import listen
+        workers.append(asyncio.create_task(listen()))
     if not os.getenv("VERCEL"):
         workers.append(asyncio.create_task(_reminder_worker_loop()))
     if settings.local_extension_platform and settings.github_builds_available:

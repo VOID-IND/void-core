@@ -30,7 +30,10 @@ def respond(request: httpx.Request) -> httpx.Response:
     if prompt.startswith(start) and prompt.endswith(end):
         evidence = json.loads(unescape(prompt[len(start):-len(end)]))
         first = evidence[0]
-        reply = f"[{first['citation']}] {first['title']}\n\n{first['excerpt']}"
+        if "relation" in first:
+            reply = f"[{first['label']}] {first['source']} → {first['relation']} → {first['target']}"
+        else:
+            reply = f"[{first['citation']}] {first['title']}\n\n{first['excerpt']}"
     else:
         reply = "No matching application records."
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": reply}]}}]})

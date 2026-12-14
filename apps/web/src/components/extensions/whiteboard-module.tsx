@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RecordLinks } from "./lattice-links";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -495,6 +496,17 @@ export function WhiteboardModule({
       setBusy(false);
     }
   };
+
+  const openedRecord = useRef("");
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("record");
+    if (!id || draft || busy || openedRecord.current === id) return;
+    const record = list.data?.find(item => item.id === id);
+    if (record) {
+      openedRecord.current = id;
+      void open(record);
+    }
+  }, [list.data, draft, busy]);
 
   const save = useCallback(async () => {
     if (!draft || !module.can_write || !draft.data.title.trim() || !dirty) return;
@@ -1506,8 +1518,9 @@ export function WhiteboardModule({
       }
     >
       {/* Top Document Bar */}
-      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-primary bg-surface-primary px-2 py-1.5 sm:px-3 z-20">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-primary bg-surface-primary px-2 py-1.5 sm:px-3 z-40">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          {draft.id && module.lattice_enabled && <RecordLinks key={draft.id} workspace={workspaceId} id={draft.id}/>}
           <label className="flex items-center gap-2 text-xs text-text-secondary">
             <span className="sr-only">Whiteboard title</span>
             <input

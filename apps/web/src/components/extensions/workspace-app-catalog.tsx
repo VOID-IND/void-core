@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { centralMarketplaceEnabled, extensionRequest, marketAppHref, moduleHref, useHostedModules } from "./extension-client";
 
-type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read";
+type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read" | "lattice:read";
 type Offer = {
   id: string;
   is_public?: boolean;
@@ -37,6 +37,7 @@ const scopeNames: Record<Scope, string> = {
   "tools:discover": "List this app’s tools in the workspace catalog",
   "tools:invoke": "Run this app’s declared read-only tools",
   "knowledge:read": "Search this app’s declared knowledge collections",
+  "lattice:read": "Show declared record titles and references in VOID Lattice",
   "intelligence:read": "Use eligible records from this app in VOID Intelligence answers",
 };
 

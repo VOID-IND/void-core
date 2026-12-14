@@ -46,6 +46,7 @@ class ChatMessageInput(BaseModel):
 
 
 class AiChatContextSelection(BaseModel):
+    lattice_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
     competition_id: Optional[uuid.UUID] = None
     task_id: Optional[uuid.UUID] = None
@@ -58,7 +59,22 @@ class AiChatRequest(BaseModel):
     context: Optional[AiChatContextSelection] = None
 
 
+class LatticeSource(BaseModel):
+    id: uuid.UUID
+    title: str
+    type: str
+
+
+class LatticeCitation(BaseModel):
+    label: str
+    relation: str
+    source: LatticeSource
+    target: LatticeSource
+
+
 class AiChatResponse(BaseModel):
+    lattice_citations: list[LatticeCitation] = Field(default_factory=list)
+    used_lattice: bool = False
     reply: str
     model: str
     used_rag: bool
