@@ -1,8 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Network, GripHorizontal, RefreshCw, Minus, Plus } from "lucide-react";
+import {
+  BookmarkCheck,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  FolderKanban,
+  GripHorizontal,
+  Layers,
+  List,
+  Maximize2,
+  Minus,
+  Network,
+  PanelRight,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import {
@@ -38,7 +57,43 @@ type Graph = {
 };
 type Point = { x: number; y: number };
 type Layout = Record<string, Point>;
+type DockPanel = "search" | "filter" | "views" | null;
+
 const label = (port: string) => port.replaceAll("_", " ");
+const clamp = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(max, value));
+
+function DockButton({
+  tip,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  tip: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span className="lt-tip-wrap">
+      <button
+        type="button"
+        className="lt-icon-btn"
+        aria-label={tip}
+        aria-pressed={pressed}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+      <span className="lt-tip" role="tooltip">
+        {tip}
+      </span>
+    </span>
+  );
+}
 
 export default function Lattice() {
   const { activeWorkspace, user } = useWorkspace();
@@ -66,6 +121,7 @@ function Explorer({
   const [search, setSearch] = useState("");
   const [wire, setWire] = useState<{ from: Point; to: Point } | null>(null);
   const plane = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const query = new URLSearchParams();
   if (anchor) query.set("focus", anchor);
   if (search) query.set("search", search);
@@ -82,30 +138,50 @@ function Explorer({
         signal,
       ),
   });
+
+  const [listMode, setListMode] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [dockPanel, setDockPanel] = useState<DockPanel>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const originControl = useRef<HTMLElement | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+
   function restoreFocus() {
     if (originControl.current?.isConnected) originControl.current.focus();
     else viewport.current?.focus();
   }
-  const [listMode, setListMode] = useState(false);
-  const inspector = useRef<HTMLElement>(null);
-  const originControl = useRef<HTMLElement | null>(null);
-  function inspect() {
-    originControl.current = document.activeElement as HTMLElement;
-    inspector.current?.focus();
+
+  function openInspector(focusPanel = false) {
+    if (!inspectorOpen) {
+      originControl.current = document.activeElement as HTMLElement;
+    }
+    setInspectorOpen(true);
+    setDockPanel(null);
+    if (focusPanel) {
+      requestAnimationFrame(() => inspector.current?.focus());
+    }
   }
+
+  function closeInspector() {
+    setInspectorOpen(false);
+    restoreFocus();
+  }
+
   const live = useLiveLattice(
     endpoint + "?" + query,
     graph.isError ? undefined : graph.data?.watch,
     graph.refetch,
   );
+
   const [compact, setCompact] = useState(false);
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 700px)");
+    const media = window.matchMedia("(max-width: 768px)");
     const resize = () => setCompact(media.matches);
     resize();
     media.addEventListener("change", resize);
     return () => media.removeEventListener("change", resize);
   }, []);
+
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState("");
   const [selected, select] = useState(anchor);
@@ -126,8 +202,62 @@ function Explorer({
     target: string | null;
   } | null>(null);
   const [busy, saving] = useState(false);
+
+  // Floating inspector drag state
+  const [inspectorPos, setInspectorPos] = useState<Point | null>(null);
+  const [draggingInspector, setDraggingInspector] = useState(false);
+  const [inspectorAnnounce, setInspectorAnnounce] = useState("");
+  const inspectorDrag = useRef<{ offsetX: number; offsetY: number } | null>(
+    null,
+  );
+
+  function clampInspectorPos(x: number, y: number): Point {
+    const container = bodyRef.current;
+    const panel = inspector.current;
+    if (!container || !panel) return { x: Math.max(12, x), y: Math.max(12, y) };
+    const maxX = Math.max(12, container.clientWidth - panel.offsetWidth - 12);
+    const maxY = Math.max(12, container.clientHeight - panel.offsetHeight - 12);
+    return { x: clamp(x, 12, maxX), y: clamp(y, 12, maxY) };
+  }
+
+  useEffect(() => {
+    if (!inspectorOpen || inspectorPos !== null) return;
+    const container = bodyRef.current;
+    if (!container) return;
+    const defaultX = compact
+      ? 12
+      : Math.max(12, container.clientWidth - 326);
+    const defaultY = compact ? 12 : 16;
+    setInspectorPos({ x: defaultX, y: defaultY });
+  }, [inspectorOpen, inspectorPos, compact]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setInspectorPos((pos) => (pos ? clampInspectorPos(pos.x, pos.y) : pos));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Node drag & canvas pan/pinch state
   const drag = useRef<{ id: string; start: Point; origin: Point } | null>(null);
-  const viewport = useRef<HTMLDivElement>(null);
+  const activePointers = useRef<Map<number, Point>>(new Map());
+  const panState = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    moved: boolean;
+  } | null>(null);
+  const pinchState = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    zoom: number;
+  } | null>(null);
+  const [panning, setPanning] = useState(false);
+
   function choose(id: string, output = "", old = "") {
     setPathEnd("");
     select(id);
@@ -136,6 +266,7 @@ function Explorer({
     setTarget("");
     status("");
   }
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -156,7 +287,8 @@ function Explorer({
     } catch {
       status("Could not restore this view.");
     }
-  }, [storageKey]);
+  }, [storageKey, anchor]);
+
   const pendingScroll = useRef<Point | null>(null);
   useEffect(() => {
     if (graph.data && viewport.current && pendingScroll.current) {
@@ -167,15 +299,47 @@ function Explorer({
       pendingScroll.current = null;
     }
   }, [graph.data, layout, zoom]);
+
+  const minZoom = compact ? 0.45 : 0.2;
+  const displayZoom = clamp(zoom, minZoom, 1.8);
+
+  function zoomAt(nextZoom: number, clientX?: number, clientY?: number) {
+    const view = viewport.current;
+    const clamped = clamp(nextZoom, minZoom, 1.8);
+    if (!view || clientX === undefined || clientY === undefined) {
+      scale(clamped);
+      return;
+    }
+    const rect = view.getBoundingClientRect();
+    const offsetX = clientX - rect.left;
+    const offsetY = clientY - rect.top;
+    const worldX = (view.scrollLeft + offsetX) / displayZoom;
+    const worldY = (view.scrollTop + offsetY) / displayZoom;
+    scale(clamped);
+    requestAnimationFrame(() => {
+      if (!viewport.current) return;
+      viewport.current.scrollLeft = worldX * clamped - offsetX;
+      viewport.current.scrollTop = worldY * clamped - offsetY;
+    });
+  }
+
   if (graph.isError)
     return (
-      <div className="p-6">
+      <div className="p-6 text-text-primary">
         Lattice is unavailable. Check workspace access.{" "}
-        <button onClick={() => graph.refetch()}>Retry</button>{" "}
-        <a href="/dashboard/lattice">All elements</a>
+        <button
+          className="ml-2 px-3 py-1 rounded border border-border-primary"
+          onClick={() => graph.refetch()}
+        >
+          Retry
+        </button>{" "}
+        <a className="ml-2 underline" href="/dashboard/lattice">
+          All elements
+        </a>
       </div>
     );
-  if (!graph.data) return <div className="p-6">Loading Lattice…</div>;
+  if (!graph.data) return <div className="p-6 text-text-muted">Loading Lattice…</div>;
+
   const { nodes, edges, ports } = graph.data;
   const lookup = new Map(nodes.map((n) => [n.id, n]));
   const source = lookup.get(selected);
@@ -231,9 +395,10 @@ function Explorer({
     counts.set(node.type, row + 1);
     positions[node.id] = layout[node.id] || {
       x: compact ? 32 : 36 + columns.indexOf(node.type) * 292,
-      y: 40 + (compact ? index : row) * 196,
+      y: 72 + (compact ? index : row) * 196,
     };
   }
+
   function cluster() {
     const remaining = new Set(visible.map((n) => n.id));
     const grouped: Layout = {};
@@ -255,7 +420,7 @@ function Explorer({
       members.forEach((id, i) => {
         grouped[id] = {
           x: 36 + (i % 3) * 292,
-          y: 40 + (row + Math.floor(i / 3)) * 196,
+          y: 72 + (row + Math.floor(i / 3)) * 196,
         };
       });
       row += Math.ceil(members.length / 3) + 0.25;
@@ -263,14 +428,14 @@ function Explorer({
     place(grouped);
     viewport.current?.scrollTo(0, 0);
   }
-  const displayZoom = compact ? Math.max(0.85, zoom) : zoom;
+
   const width = Math.max(
-    compact ? 288 : 620,
-    ...Object.values(positions).map((p) => p.x + 270),
+    compact ? 320 : 680,
+    ...Object.values(positions).map((p) => p.x + 280),
   );
   const height = Math.max(
-    510,
-    ...Object.values(positions).map((p) => p.y + 210),
+    540,
+    ...Object.values(positions).map((p) => p.y + 220),
   );
   const outputs = (node: NodeData) =>
     !node.editable
@@ -281,15 +446,18 @@ function Explorer({
     ports[port]?.[0] === source.kind &&
     ports[port]?.[1] === node.kind &&
     node.id !== selected;
+
   function start(id: string, key: string) {
     choose(id, key, lookup.get(id)?.current[key]?.id);
   }
+
   const changeFor = (next: string) => ({
     source: selected,
     port,
     previous: previous || null,
     target: next || null,
   });
+
   async function apply(next: string, reverse = false) {
     const change = reverse ? undo : changeFor(next);
     if (!change) return;
@@ -319,188 +487,427 @@ function Explorer({
       saving(false);
     }
   }
+
+  function handleCanvasPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (listMode) return;
+    const targetEl = e.target as HTMLElement;
+    if (
+      targetEl.closest(
+        "article, .lt-dock, .lt-popover, .lt-inspector, button, input, select, a",
+      )
+    ) {
+      return;
+    }
+    const view = viewport.current;
+    if (!view) return;
+    activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.current.size === 2) {
+      panState.current = null;
+      setPanning(false);
+      const pts = [...activePointers.current.values()];
+      pinchState.current = {
+        dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        zoom: displayZoom,
+      };
+      return;
+    }
+
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    view.setPointerCapture(e.pointerId);
+    panState.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: view.scrollLeft,
+      scrollTop: view.scrollTop,
+      moved: false,
+    };
+  }
+
+  function handleCanvasPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (listMode) return;
+    const view = viewport.current;
+    if (!view) return;
+
+    if (activePointers.current.has(e.pointerId)) {
+      activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointers.current.size === 2 && pinchState.current) {
+      const pts = [...activePointers.current.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      if (pinchState.current.dist > 0) {
+        const nextZoom = pinchState.current.zoom * (dist / pinchState.current.dist);
+        zoomAt(nextZoom, midX, midY);
+      }
+      return;
+    }
+
+    const p = panState.current;
+    if (!p || p.pointerId !== e.pointerId) return;
+    const dx = e.clientX - p.startX;
+    const dy = e.clientY - p.startY;
+    if (!p.moved && Math.hypot(dx, dy) > 4) {
+      p.moved = true;
+      setPanning(true);
+    }
+    if (p.moved) {
+      view.scrollLeft = p.scrollLeft - dx;
+      view.scrollTop = p.scrollTop - dy;
+    }
+  }
+
+  function handleCanvasPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    activePointers.current.delete(e.pointerId);
+    if (activePointers.current.size < 2) {
+      pinchState.current = null;
+    }
+    const p = panState.current;
+    if (p && p.pointerId === e.pointerId) {
+      const wasClick = !p.moved;
+      panState.current = null;
+      setPanning(false);
+      if (wasClick) {
+        setDockPanel(null);
+        if (inspectorOpen) setInspectorOpen(false);
+      }
+    }
+  }
+
+  function handleCanvasWheel(e: React.WheelEvent<HTMLDivElement>) {
+    if (listMode) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.01);
+      zoomAt(displayZoom * factor, e.clientX, e.clientY);
+    }
+  }
+
+  const nodeTypes = [...new Set(nodes.map((n) => n.type))];
+
   return (
     <section className="lattice">
-      <header>
-        <Network aria-hidden size={22} />
-        <h1>Lattice</h1>
-        <span role="status">
-          {visible.length} elements · {live ? "Live" : "Periodic refresh"}
-        </span>
-        <button aria-pressed={listMode} onClick={() => setListMode(!listMode)}>
-          List view
-        </button>
-        <button className="lt-skip" onClick={inspect}>
-          Skip to inspector
-        </button>
-        <button aria-label="Refresh graph" onClick={() => graph.refetch()}>
-          <RefreshCw aria-hidden size={15} />
-        </button>
-        <input
-          type="search"
-          aria-label="Search elements"
-          maxLength={120}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              setSearch(filter);
-              setFilter("");
-              setAnchor("");
-              setHistory([]);
+      <button
+        type="button"
+        className="lt-skip"
+        onClick={() => openInspector(true)}
+      >
+        Skip to inspector
+      </button>
+
+      <div className="lt-body" ref={bodyRef}>
+        {/* Floating Dock (Top on desktop, Bottom on mobile) */}
+        <nav className="lt-dock" aria-label="Lattice controls">
+          <span
+            className="lt-dock-status"
+            role="status"
+            title={`${visible.length} elements · ${live ? "Live" : "Periodic refresh"}${graph.data.edges_truncated ? " · Showing 1,000 links" : ""}`}
+          >
+            <span className="lt-live-dot" data-live={live} aria-hidden />
+            <span>{visible.length}</span>
+          </span>
+
+          <span className="lt-dock-sep" aria-hidden />
+
+          <DockButton
+            tip={listMode ? "Graph view" : "List view"}
+            pressed={listMode}
+            onClick={() => setListMode(!listMode)}
+          >
+            {listMode ? <Network size={15} aria-hidden /> : <List size={15} aria-hidden />}
+          </DockButton>
+
+          <DockButton tip="Refresh graph" onClick={() => graph.refetch()}>
+            <RefreshCw size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip="Search elements"
+            pressed={dockPanel === "search" || Boolean(search || filter)}
+            onClick={() =>
+              setDockPanel((p) => (p === "search" ? null : "search"))
+            }
+          >
+            <Search size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip="Filter by type"
+            pressed={dockPanel === "filter" || Boolean(kind)}
+            onClick={() =>
+              setDockPanel((p) => (p === "filter" ? null : "filter"))
+            }
+          >
+            <Filter size={15} aria-hidden />
+          </DockButton>
+
+          {anchor && (
+            <DockButton
+              tip="All elements"
+              onClick={() => {
+                setAnchor("");
+                setHistory([]);
+                choose("");
+              }}
+            >
+              <Layers size={15} aria-hidden />
+            </DockButton>
+          )}
+
+          {!!history.length && (
+            <DockButton
+              tip="Previous page"
+              onClick={() => {
+                setHistory(history.slice(0, -1));
+                choose(anchor);
+              }}
+            >
+              <ChevronLeft size={15} aria-hidden />
+            </DockButton>
+          )}
+
+          {graph.data.next_cursor && (
+            <DockButton
+              tip="Next page"
+              onClick={() => {
+                setHistory([...history, graph.data!.next_cursor!]);
+                choose(anchor);
+              }}
+            >
+              <ChevronRight size={15} aria-hidden />
+            </DockButton>
+          )}
+
+          <span className="lt-dock-sep" aria-hidden />
+
+          <DockButton
+            tip="Reset layout"
+            onClick={() => {
+              setPathEnd("");
+              place({});
+              scale(1);
               setKind("");
+              setFilter("");
               setFocus(false);
-              choose("");
-            }
-          }}
-          placeholder="Search all with Enter…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        {search && (
-          <button
-            onClick={() => {
-              setSearch("");
-              setHistory([]);
+              viewport.current?.scrollTo(0, 0);
             }}
           >
-            Clear “{search}” ×
-          </button>
-        )}
-        {anchor && (
-          <button
+            <RotateCcw size={15} aria-hidden />
+          </DockButton>
+
+          {!compact && (
+            <DockButton tip="Group connected" onClick={cluster}>
+              <Workflow size={15} aria-hidden />
+            </DockButton>
+          )}
+
+          <DockButton
+            tip="Fit graph"
             onClick={() => {
-              setAnchor("");
-              setHistory([]);
-              choose("");
-            }}
-          >
-            All elements
-          </button>
-        )}
-        {!!history.length && (
-          <button
-            onClick={() => {
-              setHistory(history.slice(0, -1));
-              choose(anchor);
-            }}
-          >
-            Previous page
-          </button>
-        )}
-        {graph.data.next_cursor && (
-          <button
-            onClick={() => {
-              setHistory([...history, graph.data!.next_cursor!]);
-              choose(anchor);
-            }}
-          >
-            Next page
-          </button>
-        )}
-        {graph.data.edges_truncated && (
-          <span>Showing 1,000 links. Open a neighborhood for details.</span>
-        )}
-        <select
-          aria-label="Element type"
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-        >
-          <option value="">All types</option>
-          {[...new Set(nodes.map((n) => n.type))].map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
-        <button
-          onClick={() => {
-            setPathEnd("");
-            place({});
-            scale(1);
-            setKind("");
-            setFilter("");
-            setFocus(false);
-            viewport.current?.scrollTo(0, 0);
-          }}
-        >
-          Reset layout
-        </button>
-        {!compact && <button onClick={cluster}>Group connected</button>}
-        <button
-          onClick={() => {
-            const view = viewport.current;
-            if (view) {
-              scale(
-                Math.max(
-                  0.2,
-                  Math.min(
-                    1,
-                    view.clientWidth / width,
-                    view.clientHeight / height,
+              const view = viewport.current;
+              if (view) {
+                scale(
+                  Math.max(
+                    minZoom,
+                    Math.min(
+                      1,
+                      view.clientWidth / width,
+                      view.clientHeight / height,
+                    ),
                   ),
-                ),
-              );
-              view.scrollTo(0, 0);
+                );
+                view.scrollTo(0, 0);
+              }
+            }}
+          >
+            <Maximize2 size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip="Zoom out"
+            disabled={displayZoom <= minZoom}
+            onClick={() => zoomAt(displayZoom - 0.15)}
+          >
+            <Minus size={15} aria-hidden />
+          </DockButton>
+
+          <span className="lt-dock-zoom" aria-live="polite">
+            {Math.round(displayZoom * 100)}%
+          </span>
+
+          <DockButton
+            tip="Zoom in"
+            disabled={displayZoom >= 1.8}
+            onClick={() => zoomAt(displayZoom + 0.15)}
+          >
+            <Plus size={15} aria-hidden />
+          </DockButton>
+
+          <span className="lt-dock-sep" aria-hidden />
+
+          <DockButton
+            tip="Save on device"
+            onClick={() => {
+              try {
+                localStorage.setItem(
+                  storageKey,
+                  JSON.stringify({ layout, kind, zoom }),
+                );
+                status("View saved on this browser.");
+                openInspector();
+              } catch {
+                status("Browser storage unavailable.");
+                openInspector();
+              }
+            }}
+          >
+            <BookmarkCheck size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip="My views"
+            pressed={dockPanel === "views"}
+            onClick={() =>
+              setDockPanel((p) => (p === "views" ? null : "views"))
             }
-          }}
-        >
-          Fit graph
-        </button>
-        <button
-          onClick={() => {
-            try {
-              localStorage.setItem(
-                storageKey,
-                JSON.stringify({ layout, kind, zoom }),
-              );
-              status("View saved on this browser.");
-            } catch {
-              status("Browser storage unavailable.");
-            }
-          }}
-        >
-          Save on device
-        </button>
-        <PersonalViews
-          scope={storageKey}
-          url={endpoint + "/views"}
-          snapshot={() => ({
-            layout,
-            kind,
-            zoom,
-            anchor: anchor || null,
-            search,
-            after: history.at(-1) || null,
-            scroll: {
-              x: viewport.current?.scrollLeft || 0,
-              y: viewport.current?.scrollTop || 0,
-            },
-          })}
-          restore={(v) => {
-            pendingScroll.current = v.scroll;
-            setSearch(v.search);
-            setFilter("");
-            setKind(v.kind);
-            scale(v.zoom);
-            place({ ...v.layout });
-            setAnchor(v.anchor || "");
-            setHistory(v.after ? [v.after] : []);
-            setFocus(false);
-            choose(v.anchor || "");
-          }}
-        />
-      </header>
-      <p className="mb-2">
-        Drag a header to arrange elements, or focus a title and use arrow keys.
-        Hold Shift for larger steps.
-      </p>
-      <div className="lt-body">
+          >
+            <FolderKanban size={15} aria-hidden />
+          </DockButton>
+
+          <DockButton
+            tip={inspectorOpen ? "Close inspector" : "Open inspector"}
+            pressed={inspectorOpen}
+            onClick={() => {
+              if (inspectorOpen) closeInspector();
+              else openInspector(true);
+            }}
+          >
+            <PanelRight size={15} aria-hidden />
+          </DockButton>
+        </nav>
+
+        {/* Dock Popovers */}
+        {dockPanel === "search" && (
+          <div className="lt-popover" role="dialog" aria-label="Search elements">
+            <div className="lt-popover-row">
+              <input
+                type="search"
+                aria-label="Search elements"
+                autoFocus
+                maxLength={120}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setDockPanel(null);
+                    return;
+                  }
+                  if (e.key === "Enter") {
+                    setSearch(filter);
+                    setFilter("");
+                    setAnchor("");
+                    setHistory([]);
+                    setKind("");
+                    setFocus(false);
+                    choose("");
+                    setDockPanel(null);
+                  }
+                }}
+                placeholder="Search all with Enter…"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setHistory([]);
+                  }}
+                >
+                  Clear “{search}” ×
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {dockPanel === "filter" && (
+          <div className="lt-popover" role="dialog" aria-label="Filter element type">
+            <div className="lt-popover-row">
+              <select
+                aria-label="Element type"
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value);
+                  setDockPanel(null);
+                }}
+              >
+                <option value="">All types</option>
+                {nodeTypes.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {dockPanel === "views" && (
+          <div className="lt-popover" role="dialog" aria-label="Saved views">
+            <PersonalViews
+              scope={storageKey}
+              url={endpoint + "/views"}
+              snapshot={() => ({
+                layout,
+                kind,
+                zoom,
+                anchor: anchor || null,
+                search,
+                after: history.at(-1) || null,
+                scroll: {
+                  x: viewport.current?.scrollLeft || 0,
+                  y: viewport.current?.scrollTop || 0,
+                },
+              })}
+              restore={(v) => {
+                pendingScroll.current = v.scroll;
+                setSearch(v.search);
+                setFilter("");
+                setKind(v.kind);
+                scale(v.zoom);
+                place({ ...v.layout });
+                setAnchor(v.anchor || "");
+                setHistory(v.after ? [v.after] : []);
+                setFocus(false);
+                choose(v.anchor || "");
+                setDockPanel(null);
+              }}
+            />
+          </div>
+        )}
+
+        {/* Full-bleed Pan & Pinch-Zoom Canvas */}
         <div
           className="lt-viewport"
           ref={viewport}
           tabIndex={0}
           role="region"
+          data-list={listMode}
+          data-panning={panning}
           aria-label={listMode ? "Element list" : "Workspace graph"}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={handleCanvasPointerUp}
+          onWheel={handleCanvasWheel}
         >
           {!visible.length && (
-            <p className="p-6">
+            <p className="p-6 pt-20 text-center text-text-muted">
               {nodes.length
                 ? "No matching elements."
                 : "Create a project or research paper to begin."}
@@ -515,7 +922,7 @@ function Explorer({
                     aria-pressed={selected === n.id}
                     onClick={() => {
                       choose(n.id);
-                      inspect();
+                      openInspector(true);
                     }}
                   >
                     {n.title}
@@ -526,7 +933,7 @@ function Explorer({
                       aria-label={label(k) + " from " + n.title}
                       onClick={() => {
                         start(n.id, k);
-                        inspect();
+                        openInspector(true);
                       }}
                     >
                       {label(k)}
@@ -591,8 +998,8 @@ function Explorer({
                         fill="none"
                         stroke={
                           selected === e.source || selected === e.target
-                            ? "#8bbcff"
-                            : "#596878"
+                            ? "#f4f4f5"
+                            : "#3f3f46"
                         }
                         strokeWidth="2"
                         strokeDasharray={index < 0 ? "5 4" : undefined}
@@ -683,11 +1090,14 @@ function Explorer({
                         }}
                         title={node.title}
                         data-target={compatible(node)}
-                        onClick={() =>
-                          compatible(node)
-                            ? setTarget(node.id)
-                            : choose(node.id)
-                        }
+                        onClick={() => {
+                          if (compatible(node)) {
+                            setTarget(node.id);
+                          } else {
+                            choose(node.id);
+                          }
+                          openInspector();
+                        }}
                       >
                         {node.title}
                       </button>
@@ -704,6 +1114,7 @@ function Explorer({
                           onPointerDown={(event) => {
                             if (event.button !== 0 || busy) return;
                             start(node.id, key);
+                            openInspector();
                             event.currentTarget.setPointerCapture(
                               event.pointerId,
                             );
@@ -735,14 +1146,16 @@ function Explorer({
                             const n = hit && lookup.get(hit);
                             if (n && compatible(n)) {
                               setTarget(n.id);
+                              openInspector();
                               status("Confirm the selected destination below.");
-                            } else if (hit && hit !== node.id)
+                            } else if (hit && hit !== node.id) {
                               status("Incompatible destination.");
+                            }
                           }}
                           onClick={(event) => {
                             if (event.detail === 0) {
                               start(node.id, key);
-                              inspect();
+                              openInspector(true);
                             }
                           }}
                         >
@@ -756,205 +1169,273 @@ function Explorer({
             </div>
           )}
         </div>
-        <aside
-          aria-label="Relationship inspector"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            choose(selected);
-            restoreFocus();
-          }}
-          ref={inspector}
-          tabIndex={-1}
-        >
-          <div className="lt-tools">
-            <button
-              aria-label="Zoom out"
-              disabled={displayZoom <= (compact ? 0.85 : 0.2)}
-              onClick={() => scale(Math.max(0.2, displayZoom - 0.15))}
-            >
-              <Minus size={16} aria-hidden />
-            </button>
-            <span aria-live="polite">{Math.round(displayZoom * 100)}%</span>
-            <button
-              aria-label="Zoom in"
-              disabled={displayZoom >= 1.8}
-              onClick={() => scale(Math.min(1.8, displayZoom + 0.15))}
-            >
-              <Plus size={16} aria-hidden />
-            </button>
-          </div>
-          <h2>{source?.title || "Inspector"}</h2>
-          {!source && (
-            <p>
-              Select a title to inspect its links. Drag the dotted handle to
-              move a node. Choose an output to connect it.
-            </p>
-          )}
-          {source && (
-            <>
-              <p>
-                {source.type} · {source.primitive}
-              </p>
-              {source.installation && (
-                <a
-                  className="block underline"
-                  href={
-                    source.project
-                      ? `/dashboard/projects/${source.project}?app=${source.installation}:${source.module}&record=${source.id}#project-apps`
-                      : `/dashboard/apps/${source.installation}/${source.module}?record=${source.id}`
-                  }
-                >
-                  Open record ↗
-                </a>
-              )}
+
+        {/* Floating Draggable Inspector */}
+        {inspectorOpen && (
+          <aside
+            className="lt-inspector"
+            aria-label="Relationship inspector"
+            style={
+              inspectorPos
+                ? { left: inspectorPos.x, top: inspectorPos.y }
+                : { right: 16, top: 16 }
+            }
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              closeInspector();
+            }}
+            ref={inspector}
+            tabIndex={-1}
+          >
+            <div className="lt-inspector-head">
               <button
-                onClick={() => {
-                  setAnchor(selected);
-                  setHistory([]);
-                  setSearch("");
-                  setFilter("");
-                  setKind("");
-                  setFocus(false);
-                  choose(selected);
+                type="button"
+                className="lt-inspector-grip"
+                data-dragging={draggingInspector}
+                aria-label="Move inspector. Use arrow keys to move."
+                onPointerDown={(e) => {
+                  if (e.button !== 0 && e.pointerType === "mouse") return;
+                  const panel = inspector.current;
+                  if (!panel) return;
+                  const rect = panel.getBoundingClientRect();
+                  inspectorDrag.current = {
+                    offsetX: e.clientX - rect.left,
+                    offsetY: e.clientY - rect.top,
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDraggingInspector(true);
+                }}
+                onPointerMove={(e) => {
+                  const d = inspectorDrag.current;
+                  const container = bodyRef.current;
+                  if (!d || !container) return;
+                  const containerRect = container.getBoundingClientRect();
+                  const next = clampInspectorPos(
+                    e.clientX - containerRect.left - d.offsetX,
+                    e.clientY - containerRect.top - d.offsetY,
+                  );
+                  setInspectorPos(next);
+                }}
+                onLostPointerCapture={() => {
+                  inspectorDrag.current = null;
+                  setDraggingInspector(false);
+                }}
+                onKeyDown={(e) => {
+                  const step = e.shiftKey ? 48 : 15;
+                  const deltas: Record<string, [number, number]> = {
+                    ArrowUp: [0, -step],
+                    ArrowDown: [0, step],
+                    ArrowLeft: [-step, 0],
+                    ArrowRight: [step, 0],
+                  };
+                  const delta = deltas[e.key];
+                  if (!delta) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setInspectorPos((prev) => {
+                    const cur = prev || { x: 16, y: 16 };
+                    return clampInspectorPos(cur.x + delta[0], cur.y + delta[1]);
+                  });
+                  setInspectorAnnounce(
+                    "Inspector moved " + e.key.slice(5).toLowerCase(),
+                  );
                 }}
               >
-                Load neighborhood
+                <GripHorizontal size={16} aria-hidden />
               </button>
-              <button aria-pressed={focus} onClick={() => setFocus(!focus)}>
-                {focus ? "Show all" : "Focus neighbors"}
+              <h2 className="lt-inspector-title">
+                {source?.title || "Inspector"}
+              </h2>
+              <button
+                type="button"
+                className="lt-icon-btn"
+                aria-label="Close inspector"
+                onClick={closeInspector}
+              >
+                <X size={15} aria-hidden />
               </button>
-              <select
-                aria-label="Find path"
-                value={
-                  pathEnd ? pathOptions.findIndex((n) => n.id === pathEnd) : ""
-                }
-                onChange={(e) => {
-                  setPathEnd(e.target.selectedOptions[0]?.dataset.id ?? "");
-                  setFocus(false);
-                  setFilter("");
-                  setKind("");
-                }}
-              >
-                <option value="">Find path to…</option>
-                {pathOptions.map((n, i) => (
-                  <option key={n.id} value={i} data-id={n.id}>
-                    {n.title}
-                  </option>
-                ))}
-              </select>
-              <details
-                key={selected}
-                onToggle={(e) => setTracing(e.currentTarget.open)}
-              >
-                <summary>Trace across pages</summary>
-                {tracing && (
-                  <Trace
-                    scope={storageKey}
-                    workspace={workspace}
-                    start={selected}
-                  />
-                )}
-              </details>
-              {pathEnd && (
+            </div>
+
+            <div className="lt-sr-only" aria-live="polite">
+              {inspectorAnnounce}
+            </div>
+
+            <div className="lt-inspector-body">
+              {!source && (
                 <p>
-                  {path.size
-                    ? String(path.size - 1) + " hops · either direction"
-                    : "No path in this view"}
+                  Select an element to inspect its links. Drag a header to move
+                  a node, drag the canvas to pan, or pinch to zoom.
                 </p>
               )}
-              {focus && (
-                <select
-                  aria-label="Neighborhood depth"
-                  value={depth}
-                  onChange={(event) => setDepth(Number(event.target.value))}
-                >
-                  {[1, 2, 3].map((n) => (
-                    <option value={n} key={n}>
-                      {n} hops
-                    </option>
-                  ))}
-                </select>
-              )}
-              {port && (
-                <fieldset disabled={busy}>
-                  <legend>{label(port)}</legend>
-                  {previous && (
-                    <p>
-                      Current ·{" "}
-                      {lookup.get(previous)?.title ||
-                        (source.current[port]?.id === previous
-                          ? source.current[port].title
-                          : "Unavailable")}
-                    </p>
-                  )}
-                  <EndpointPicker
-                    key={selected + port}
-                    workspace={workspace}
-                    kind={ports[port][1]}
-                    source={selected}
-                    value={target}
-                    onChange={setTarget}
-                  />
-                  {target && lookup.has(target) && (
-                    <p>Destination · {lookup.get(target)?.title}</p>
-                  )}
-                  <button
-                    disabled={!target || target === previous}
-                    onClick={() => apply(target)}
-                  >
-                    {previous ? "Reconnect" : "Connect"}
-                  </button>
-                  {previous && (
-                    <button onClick={() => apply("")}>Disconnect</button>
+              {source && (
+                <>
+                  <p>
+                    {source.type} · {source.primitive}
+                  </p>
+                  {source.installation && (
+                    <a
+                      className="block underline mb-2"
+                      href={
+                        source.project
+                          ? `/dashboard/projects/${source.project}?app=${source.installation}:${source.module}&record=${source.id}#project-apps`
+                          : `/dashboard/apps/${source.installation}/${source.module}?record=${source.id}`
+                      }
+                    >
+                      Open record ↗
+                    </a>
                   )}
                   <button
                     onClick={() => {
+                      setAnchor(selected);
+                      setHistory([]);
+                      setSearch("");
+                      setFilter("");
+                      setKind("");
+                      setFocus(false);
                       choose(selected);
-                      restoreFocus();
                     }}
                   >
-                    Cancel
+                    Load neighborhood
                   </button>
-                </fieldset>
-              )}
-              <h3>Relationships · {links.length}</h3>
-              {links.map((e) => {
-                const other = e.source === selected ? e.target : e.source;
-                return (
-                  <div key={e.source + e.port + e.target}>
-                    <p>
-                      {e.source === selected ? "Outgoing ·" : "Incoming ·"}{" "}
-                      {label(e.port)}
-                    </p>
-                    <button onClick={() => choose(other)}>
-                      {lookup.get(other)?.title}
-                    </button>
-                    {ports[e.port] && lookup.get(e.source)?.editable && (
-                      <button
-                        aria-label={
-                          "Edit " +
-                          label(e.port) +
-                          " with " +
-                          lookup.get(other)?.title
-                        }
-                        onClick={() => choose(e.source, e.port, e.target)}
-                      >
-                        Edit
-                      </button>
+                  <button aria-pressed={focus} onClick={() => setFocus(!focus)}>
+                    {focus ? "Show all" : "Focus neighbors"}
+                  </button>
+                  <select
+                    aria-label="Find path"
+                    value={
+                      pathEnd
+                        ? pathOptions.findIndex((n) => n.id === pathEnd)
+                        : ""
+                    }
+                    onChange={(e) => {
+                      setPathEnd(e.target.selectedOptions[0]?.dataset.id ?? "");
+                      setFocus(false);
+                      setFilter("");
+                      setKind("");
+                    }}
+                  >
+                    <option value="">Find path to…</option>
+                    {pathOptions.map((n, i) => (
+                      <option key={n.id} value={i} data-id={n.id}>
+                        {n.title}
+                      </option>
+                    ))}
+                  </select>
+                  <details
+                    key={selected}
+                    onToggle={(e) => setTracing(e.currentTarget.open)}
+                  >
+                    <summary>Trace across pages</summary>
+                    {tracing && (
+                      <Trace
+                        scope={storageKey}
+                        workspace={workspace}
+                        start={selected}
+                      />
                     )}
-                  </div>
-                );
-              })}
-            </>
-          )}
-          <p role="status">{message}</p>
-          {undo && source?.editable && undo.source === selected && !port && (
-            <button disabled={busy} onClick={() => apply("", true)}>
-              Undo {label(undo.port)}
-            </button>
-          )}
-        </aside>
+                  </details>
+                  {pathEnd && (
+                    <p>
+                      {path.size
+                        ? String(path.size - 1) + " hops · either direction"
+                        : "No path in this view"}
+                    </p>
+                  )}
+                  {focus && (
+                    <select
+                      aria-label="Neighborhood depth"
+                      value={depth}
+                      onChange={(event) => setDepth(Number(event.target.value))}
+                    >
+                      {[1, 2, 3].map((n) => (
+                        <option value={n} key={n}>
+                          {n} hops
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {port && (
+                    <fieldset disabled={busy}>
+                      <legend>{label(port)}</legend>
+                      {previous && (
+                        <p>
+                          Current ·{" "}
+                          {lookup.get(previous)?.title ||
+                            (source.current[port]?.id === previous
+                              ? source.current[port].title
+                              : "Unavailable")}
+                        </p>
+                      )}
+                      <EndpointPicker
+                        key={selected + port}
+                        workspace={workspace}
+                        kind={ports[port][1]}
+                        source={selected}
+                        value={target}
+                        onChange={setTarget}
+                      />
+                      {target && lookup.has(target) && (
+                        <p>Destination · {lookup.get(target)?.title}</p>
+                      )}
+                      <button
+                        disabled={!target || target === previous}
+                        onClick={() => apply(target)}
+                      >
+                        {previous ? "Reconnect" : "Connect"}
+                      </button>
+                      {previous && (
+                        <button onClick={() => apply("")}>Disconnect</button>
+                      )}
+                      <button
+                        onClick={() => {
+                          choose(selected);
+                          restoreFocus();
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </fieldset>
+                  )}
+                  <h3>Relationships · {links.length}</h3>
+                  {links.map((e) => {
+                    const other = e.source === selected ? e.target : e.source;
+                    return (
+                      <div key={e.source + e.port + e.target}>
+                        <p>
+                          {e.source === selected ? "Outgoing ·" : "Incoming ·"}{" "}
+                          {label(e.port)}
+                        </p>
+                        <button onClick={() => choose(other)}>
+                          {lookup.get(other)?.title}
+                        </button>
+                        {ports[e.port] && lookup.get(e.source)?.editable && (
+                          <button
+                            aria-label={
+                              "Edit " +
+                              label(e.port) +
+                              " with " +
+                              lookup.get(other)?.title
+                            }
+                            onClick={() => choose(e.source, e.port, e.target)}
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+              <p role="status">{message}</p>
+              {undo && source?.editable && undo.source === selected && !port && (
+                <button disabled={busy} onClick={() => apply("", true)}>
+                  Undo {label(undo.port)}
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
       </div>
     </section>
   );
