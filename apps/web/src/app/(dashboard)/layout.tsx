@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DashboardTabBar, DashboardTabsProvider, useDashboardTabs } from "@/components/dashboard/dashboard-tabs";
 import { centralMarketplaceEnabled, developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -394,8 +395,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const initial = user?.display_name?.charAt(0).toUpperCase() || "V";
 
+  const { openTab } = useDashboardTabs();
+  const isFullBleed =
+    (pathname.startsWith("/dashboard/apps/") && pathname !== "/dashboard/apps") ||
+    pathname === "/dashboard/lattice";
+
   return (
-    <div className="min-h-[100dvh] md:h-screen md:overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
+    <div className="h-[100dvh] overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
       {/* Top Application Bar */}
       <header className="sticky top-0 h-12 border-b border-border-subtle bg-surface-primary/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 z-50 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -665,7 +671,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Workspace Tri-Pane Body */}
-      <div className="flex flex-1 min-h-0 md:overflow-hidden relative">
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
         {sidebarOpen && (
           <div
             className="fixed inset-0 top-12 z-40 bg-black/60 backdrop-blur-[2px] md:hidden"
@@ -674,6 +680,24 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         )}
         <aside
           aria-hidden={!sidebarOpen}
+          onClickCapture={(e) => {
+            if (!(e.metaKey || e.ctrlKey)) return;
+            const anchor = (e.target as HTMLElement).closest("a");
+            const href = anchor?.getAttribute("href");
+            if (href && href.startsWith("/dashboard")) {
+              e.preventDefault();
+              openTab(href, anchor?.textContent?.trim() || undefined);
+            }
+          }}
+          onAuxClickCapture={(e) => {
+            if (e.button !== 1) return;
+            const anchor = (e.target as HTMLElement).closest("a");
+            const href = anchor?.getAttribute("href");
+            if (href && href.startsWith("/dashboard")) {
+              e.preventDefault();
+              openTab(href, anchor?.textContent?.trim() || undefined);
+            }
+          }}
           className={`fixed top-12 bottom-0 left-0 z-50 w-64 border-r border-border-subtle bg-surface-primary transition-transform duration-200 ease-out md:static md:top-auto md:bottom-auto md:z-auto md:translate-x-0 md:flex-shrink-0 md:overflow-hidden md:transition-all ${
             sidebarOpen
               ? "translate-x-0 pointer-events-auto md:w-60 md:opacity-100"
@@ -863,19 +887,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main
-          className={
-            (pathname.startsWith("/dashboard/apps/") && pathname !== "/dashboard/apps") ||
-            pathname === "/dashboard/lattice"
-              ? "flex-1 min-w-0 flex flex-col overflow-hidden bg-canvas"
-              : "flex-1 min-w-0 md:overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8"
-          }
-        >
-          {(pathname.startsWith("/dashboard/apps/") && pathname !== "/dashboard/apps") ||
-          pathname === "/dashboard/lattice" ? (
-            children
+        <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-canvas">
+          <DashboardTabBar />
+          {isFullBleed ? (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {children}
+            </div>
           ) : (
-            <div className="max-w-5xl mx-auto">{children}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
+              <div className="max-w-5xl mx-auto">{children}</div>
+            </div>
           )}
         </main>
       </div>
@@ -934,7 +955,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <WorkspaceProvider>
       <QueryClientProvider client={queryClient}>
-        <DashboardShell>{children}</DashboardShell>
+        <DashboardTabsProvider>
+          <DashboardShell>{children}</DashboardShell>
+        </DashboardTabsProvider>
       </QueryClientProvider>
     </WorkspaceProvider>
   );
