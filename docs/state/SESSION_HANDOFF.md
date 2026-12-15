@@ -5,12 +5,15 @@
   - Web: the production build passes.
   - Parity: `node apps/web/scripts/test-app-bridge.mjs` passes against `../void-sdk`.
   - Browser: Chrome on the local stack (`VOID_APP_RUNTIME_DEMO=1 VOID_APP_DIR=… bash examples/orbit-canvas/dev.sh`) covered Market consent, install, the opaque frame, storage, reload persistence, Lattice node `acme.hello.task`, and `void dev --live` with consent, live reload and dev-record isolation.
-- **Production rollout:**
-  1. Apply `0034_app_dev_sessions`.
-  2. Deploy the API, then the web app.
-  3. Set `APP_RUNTIME_ENABLED=true` on the API, which accepts and runs code apps. Optionally set `DEV_SESSIONS_ENABLED=true` for `void dev --live`.
-  4. Deploy VOID Control, which raises the package download cap to 4 MiB.
-  5. Redeploy the build worker. It needs the updated `packages/vdk` packer.
+- **Production rollout (done):**
+  - Supabase production is at `0034_app_dev_sessions` (head). `app_dev_sessions` and `app_dev_records` are present and empty.
+  - The `void` API project has `APP_RUNTIME_ENABLED=true` and `DEV_SESSIONS_ENABLED=true`. Its OpenAPI lists the `/dev-sessions` and `/app/package` routes.
+  - Core web, VOID Control and the build worker are redeployed from the pushed commits.
+  - `create-void-app` and `@void-platform/{manifest,sdk,testing,cli}` 0.1.0 are on npm. A clean `npm create void-app` → `npm install` → `void build/validate/pack/doctor` → `npm test` run passed against the published packages.
+- **Next checks on production:**
+  1. Run `void login` and `void dev --live` with a real account.
+  2. Push one app, then `void submit` → Control approval → Market install → Lattice node.
+  3. Each package also has a `0.0.0-stage` version left from a test publish. Deprecate it with `npm deprecate`.
 - **Coupling with the SDK:** keep `fflate` pinned at `0.8.3` in both `packages/vdk` and `@void-platform/cli`, or digests diverge.
 - **Known gaps:**
   - Dev-session records do not appear in Lattice until the app is installed.

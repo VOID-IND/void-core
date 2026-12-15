@@ -8,6 +8,7 @@
 - **Live sessions:** migration `0034_app_dev_sessions` adds creator-only `void dev --live` sessions.
 - **Builds and review:** the GitHub build worker and `void pack` produce byte-identical packages. Control can download packages up to 4 MiB.
 - **Flags:** `APP_RUNTIME_ENABLED` and `DEV_SESSIONS_ENABLED`, both off by default. [ADR 0030](../decisions/0030-code-apps-and-dev-sessions.md)
+- **Production:** migrated to `0034_app_dev_sessions`, with both flags enabled on the `void` API. Web, Control and the build worker are redeployed. The SDK 0.1.0 is published on npm (`npm create void-app`).
 
 ## Dashboard multitasking tabs, Lattice UI/MCP & production rollout · 2026-12-15
 
