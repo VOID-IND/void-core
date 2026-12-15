@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useTabSegment } from "@/components/dashboard/tab-route-view";
 import {
   ArrowLeft,
   Check,
@@ -60,7 +61,7 @@ interface WorkspaceMember {
 export default function ResearchDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const researchId = params.id;
+  const researchId = useTabSegment(2, params.id);
   const { activeWorkspace } = useWorkspace();
 
   const [research, setResearch] = useState<ResearchDetail | null>(null);

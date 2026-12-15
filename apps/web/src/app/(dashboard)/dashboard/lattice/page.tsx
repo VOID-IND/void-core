@@ -34,6 +34,7 @@ import {
 } from "@/components/extensions/use-live-lattice";
 import { EndpointPicker } from "@/components/extensions/lattice-links";
 import { useSearchParams } from "next/navigation";
+import { useTabQueryParam } from "@/components/dashboard/tab-route-view";
 import "./lattice.css";
 import { PersonalViews, Trace } from "./views";
 
@@ -149,7 +150,8 @@ function Explorer({
   const endpoint = "/lattice/" + workspace;
   const queryClient = useQueryClient();
   const params = useSearchParams();
-  const [anchor, setAnchor] = useState(params.get("focus") || "");
+  const tabFocus = useTabQueryParam("focus", params.get("focus"));
+  const [anchor, setAnchor] = useState(tabFocus || "");
   const [history, setHistory] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [wire, setWire] = useState<{

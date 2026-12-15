@@ -1,8 +1,30 @@
 "use client";
 
-import React from "react";
+import React, { createContext, useContext } from "react";
 import dynamic from "next/dynamic";
 import { WorkspaceMarket } from "@/components/extensions/workspace-market";
+
+const TabHrefContext = createContext<string | null>(null);
+
+export function useTabSegment(index: number, fallback?: string): string {
+  const tabHref = useContext(TabHrefContext);
+  if (!tabHref) return fallback || "";
+  const path = tabHref.split("?")[0].split("#")[0];
+  const parts = path.split("/").filter(Boolean);
+  return parts[index] ?? fallback ?? "";
+}
+
+export function useTabQueryParam(
+  key: string,
+  fallback: string | null = null,
+): string | null {
+  const tabHref = useContext(TabHrefContext);
+  if (!tabHref) return fallback;
+  const qIndex = tabHref.indexOf("?");
+  if (qIndex === -1) return null;
+  const search = tabHref.slice(qIndex + 1).split("#")[0];
+  return new URLSearchParams(search).get(key);
+}
 
 const Loading = () => (
   <div className="p-6 text-xs font-mono text-text-muted">Loading…</div>
@@ -56,31 +78,32 @@ export const TabRouteView = React.memo(function TabRouteView({
 }) {
   const path = href.split("?")[0].split("#")[0];
 
-  if (path === "/dashboard") return <DashboardHome />;
-  if (path === "/dashboard/ai-usage") return <AiUsagePage />;
-  if (path === "/dashboard/ai") return <AiPage />;
-  if (path === "/dashboard/apps") return <AppsPage />;
-  if (path.startsWith("/dashboard/apps/")) return <HostedAppPage />;
-  if (path === "/dashboard/calendar") return <CalendarPage />;
-  if (path === "/dashboard/chat") return <ChatPage />;
-  if (path === "/dashboard/competitions") return <CompetitionsPage />;
-  if (path.startsWith("/dashboard/competitions/")) return <CompetitionDetailPage />;
-  if (path === "/dashboard/developer") return <DeveloperPage />;
-  if (path === "/dashboard/discover") return <DiscoverPage />;
-  if (path === "/dashboard/lattice") return <LatticePage />;
-  if (path === "/dashboard/market") return <WorkspaceMarket />;
-  if (path.startsWith("/dashboard/market/")) {
+  let node: React.ReactNode;
+  if (path === "/dashboard") node = <DashboardHome />;
+  else if (path === "/dashboard/ai-usage") node = <AiUsagePage />;
+  else if (path === "/dashboard/ai") node = <AiPage />;
+  else if (path === "/dashboard/apps") node = <AppsPage />;
+  else if (path.startsWith("/dashboard/apps/")) node = <HostedAppPage />;
+  else if (path === "/dashboard/calendar") node = <CalendarPage />;
+  else if (path === "/dashboard/chat") node = <ChatPage />;
+  else if (path === "/dashboard/competitions") node = <CompetitionsPage />;
+  else if (path.startsWith("/dashboard/competitions/")) node = <CompetitionDetailPage />;
+  else if (path === "/dashboard/developer") node = <DeveloperPage />;
+  else if (path === "/dashboard/discover") node = <DiscoverPage />;
+  else if (path === "/dashboard/lattice") node = <LatticePage />;
+  else if (path === "/dashboard/market") node = <WorkspaceMarket />;
+  else if (path.startsWith("/dashboard/market/")) {
     const appKey = decodeURIComponent(path.slice("/dashboard/market/".length).split("/")[0] || "");
-    return <WorkspaceMarket appKey={appKey} />;
-  }
-  if (path === "/dashboard/members") return <MembersPage />;
-  if (path === "/dashboard/profile") return <ProfilePage />;
-  if (path === "/dashboard/projects") return <ProjectsPage />;
-  if (path.startsWith("/dashboard/projects/")) return <ProjectDetailPage />;
-  if (path === "/dashboard/researches") return <ResearchesPage />;
-  if (path.startsWith("/dashboard/researches/")) return <ResearchDetailPage />;
-  if (path === "/dashboard/settings") return <SettingsPage />;
-  if (path === "/dashboard/tasks") return <TasksPage />;
+    node = <WorkspaceMarket appKey={appKey} />;
+  } else if (path === "/dashboard/members") node = <MembersPage />;
+  else if (path === "/dashboard/profile") node = <ProfilePage />;
+  else if (path === "/dashboard/projects") node = <ProjectsPage />;
+  else if (path.startsWith("/dashboard/projects/")) node = <ProjectDetailPage />;
+  else if (path === "/dashboard/researches") node = <ResearchesPage />;
+  else if (path.startsWith("/dashboard/researches/")) node = <ResearchDetailPage />;
+  else if (path === "/dashboard/settings") node = <SettingsPage />;
+  else if (path === "/dashboard/tasks") node = <TasksPage />;
+  else node = <DashboardHome />;
 
-  return <DashboardHome />;
+  return <TabHrefContext.Provider value={href}>{node}</TabHrefContext.Provider>;
 });

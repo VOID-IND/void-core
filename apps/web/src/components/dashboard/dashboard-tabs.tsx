@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Activity,
   BookOpen,
@@ -161,7 +161,6 @@ export function DashboardTabsProvider({
   const hostedModulesQuery = useHostedModules(workspaceId);
   const hostedModules = hostedModulesQuery.data;
   const pathname = usePathname();
-  const router = useRouter();
   const [currentHref, setCurrentHref] = useState(pathname);
 
   useEffect(() => {
@@ -178,7 +177,9 @@ export function DashboardTabsProvider({
   const [mountedIds, setMountedIds] = useState<string[]>(["tab-initial"]);
   const [closedTabs, setClosedTabs] = useState<DashboardTab[]>([]);
   const hydratedKeyRef = useRef<string>("");
-  const skipNextRouteSyncRef = useRef(false);
+  const activeTabIdRef = useRef<string>("tab-initial");
+  activeTabIdRef.current = activeTabId;
+  const lastSyncedNavHrefRef = useRef<string>(currentHref);
 
   const ensureMounted = useCallback((id: string) => {
     setMountedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -234,21 +235,32 @@ export function DashboardTabsProvider({
     }
   }, [storageKey, tabs, activeTabId, closedTabs]);
 
-  // Keep active tab synced with Next.js route changes
+  // Keep active tab synced ONLY when Next.js pathname actually navigates
   useEffect(() => {
-    if (skipNextRouteSyncRef.current) {
-      skipNextRouteSyncRef.current = false;
-      return;
-    }
+    if (lastSyncedNavHrefRef.current === currentHref) return;
+    lastSyncedNavHrefRef.current = currentHref;
+    const targetId = activeTabIdRef.current;
     const meta = resolveRouteMeta(currentHref, hostedModules);
     setTabs((prev) =>
       prev.map((tab) =>
-        tab.id === activeTabId
+        tab.id === targetId
           ? { ...tab, href: currentHref, title: meta.title, iconKey: meta.iconKey }
           : tab,
       ),
     );
-  }, [currentHref, activeTabId, hostedModules]);
+  }, [currentHref, hostedModules]);
+
+  // Update app tab titles when hostedModules finishes loading without altering href
+  useEffect(() => {
+    if (!hostedModules?.length) return;
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (!tab.href.startsWith("/dashboard/apps/")) return tab;
+        const meta = resolveRouteMeta(tab.href, hostedModules);
+        return meta.title !== tab.title ? { ...tab, title: meta.title } : tab;
+      }),
+    );
+  }, [hostedModules]);
 
   const openTab = useCallback(
     (href = "/dashboard", title?: string) => {
@@ -259,35 +271,27 @@ export function DashboardTabsProvider({
         title: title || meta.title,
         iconKey: meta.iconKey,
       };
-      skipNextRouteSyncRef.current = true;
       setTabs((prev) => [...prev, next]);
       setActiveTabId(next.id);
       ensureMounted(next.id);
-      if (href !== currentHref) {
-        router.push(href);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", href);
       }
     },
-    [hostedModules, currentHref, router, ensureMounted],
+    [hostedModules, ensureMounted],
   );
 
   const activateTab = useCallback(
     (id: string) => {
       const target = tabs.find((t) => t.id === id);
       if (!target || id === activeTabId) return;
-      const alreadyMounted = mountedIds.includes(id);
       setActiveTabId(id);
       ensureMounted(id);
-      if (typeof window !== "undefined" && window.location.pathname + window.location.search !== target.href) {
-        if (alreadyMounted) {
-          // Instant switch without Next.js router navigation so hidden tabs keep full state
-          window.history.replaceState(null, "", target.href);
-        } else {
-          skipNextRouteSyncRef.current = true;
-          router.push(target.href);
-        }
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", target.href);
       }
     },
-    [tabs, activeTabId, mountedIds, router, ensureMounted],
+    [tabs, activeTabId, ensureMounted],
   );
 
   const closeTab = useCallback(
@@ -306,11 +310,12 @@ export function DashboardTabsProvider({
           title: meta.title,
           iconKey: meta.iconKey,
         };
-        skipNextRouteSyncRef.current = true;
         setTabs([fresh]);
         setActiveTabId(fresh.id);
         setMountedIds([fresh.id]);
-        if (currentHref !== "/dashboard") router.push("/dashboard");
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", "/dashboard");
+        }
         return;
       }
 
@@ -319,20 +324,14 @@ export function DashboardTabsProvider({
 
       if (id === activeTabId) {
         const nextActive = nextTabs[Math.min(idx, nextTabs.length - 1)];
-        const alreadyMounted = mountedIds.includes(nextActive.id);
         setActiveTabId(nextActive.id);
         ensureMounted(nextActive.id);
-        if (typeof window !== "undefined" && window.location.pathname + window.location.search !== nextActive.href) {
-          if (alreadyMounted) {
-            window.history.replaceState(null, "", nextActive.href);
-          } else {
-            skipNextRouteSyncRef.current = true;
-            router.push(nextActive.href);
-          }
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", nextActive.href);
         }
       }
     },
-    [tabs, activeTabId, mountedIds, hostedModules, currentHref, router, ensureMounted],
+    [tabs, activeTabId, hostedModules, ensureMounted],
   );
 
   const restoreClosedTab = useCallback(
@@ -342,15 +341,14 @@ export function DashboardTabsProvider({
       if (!target) return;
       const restored: DashboardTab = { ...target, id: makeId() };
       setClosedTabs((prev) => prev.filter((c) => c.id !== target.id));
-      skipNextRouteSyncRef.current = true;
       setTabs((prev) => [...prev, restored]);
       setActiveTabId(restored.id);
       ensureMounted(restored.id);
-      if (restored.href !== currentHref) {
-        router.push(restored.href);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", restored.href);
       }
     },
-    [closedTabs, currentHref, router, ensureMounted],
+    [closedTabs, ensureMounted],
   );
 
   const setActiveTabTitle = useCallback(

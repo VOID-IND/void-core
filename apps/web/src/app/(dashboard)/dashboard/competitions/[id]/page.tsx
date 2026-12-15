@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useTabSegment } from "@/components/dashboard/tab-route-view";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -128,7 +129,7 @@ const LIFECYCLE_STAGES = [
 export default function CompetitionDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const compId = params.id;
+  const compId = useTabSegment(2, params.id);
   const { activeWorkspace } = useWorkspace();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingComp, setDeletingComp] = useState(false);

@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useParams } from "next/navigation";
+import { useTabSegment } from "@/components/dashboard/tab-route-view";
 import { extensionHostEnabled } from "@/components/extensions/extension-client";
 import { HostedModuleArea } from "@/components/extensions/hosted-module-area";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 
 export default function WorkspaceModulePage() {
-  const { installationId, moduleId } = useParams<{ installationId: string; moduleId: string }>();
+  const routeParams = useParams<{ installationId: string; moduleId: string }>();
+  const installationId = useTabSegment(2, routeParams.installationId);
+  const moduleId = useTabSegment(3, routeParams.moduleId);
   const { activeWorkspace } = useWorkspace();
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
