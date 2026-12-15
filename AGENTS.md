@@ -79,6 +79,6 @@ At the conclusion of an implementation turn or feature:
 
 For public site work, read [VOID public identity](docs/design/PUBLIC_BRAND_IDENTITY.md) and [public website and documentation architecture](docs/architecture/PUBLIC_WEBSITE_ARCHITECTURE.md). Machine-readable exports must use the reviewed public content module.
 
-## VOID Lattice · local preview · 2026-12-14
+## VOID Lattice · production & local · 2026-12-15
 
-[Architecture, demo and release gates](docs/architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.
+[Architecture, demo and release gates](docs/architecture/LATTICE.md). Production PostgreSQL is migrated through `0033_lattice_notify` and deployed on `void` (API) and `void-eua6` (Web) with periodic refresh (`LATTICE_DISTRIBUTED_ENABLED` unset). Full-view canvas, responsive icon dock, fullscreen/minimize, draggable inspector, pan/pinch-to-zoom, colored Blueprint-style direct connectors, staged Save/Revert, Core MCP (`lattice:read` & `lattice:write`, 7 tools), and dashboard multitasking tabs are implemented. See the report for remaining rollout gates (private GitHub App installation, hosted `LISTEN` validation, and physical device/screen-reader testing).

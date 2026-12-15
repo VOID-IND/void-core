@@ -151,3 +151,9 @@ node examples/orbit-canvas/lattice-reader.mjs
 Four local processes completed 12,820 requests across 12 users in 300.2 seconds without errors. Page p95 was 93.8 ms and write p95 was 14.4 ms. Peak sampled worker RSS was 135.7 MiB. The Vercel entry point test used four local processes and no pinned sessions. A 200-node page returned 57,300 bytes and an unchanged poll returned 67 bytes. Actual Vercel operation and testing on separate machines remain unverified.
 
 The reader script uses Playwright, esbuild and @guidepup/virtual-screen-reader. It checks the simulated spoken output for graph, list and inspector controls. Native VoiceOver speech validation remains open.
+
+## Production deployment & UI/MCP updates · 2026-12-15
+
+- **Production database & Vercel**: Production Supabase PostgreSQL is at `0033_lattice_notify` (`head`) with `lattice_references`, `lattice_events`, `lattice_views`, `lattice_invalidate()`, and `lattice_signal` triggers installed. Both `void` (API) and `void-eua6` (Web) are deployed on Vercel using periodic refresh (`LATTICE_DISTRIBUTED_ENABLED` unset).
+- **Canvas UI**: `/dashboard/lattice` renders full-bleed inside the main pane with a responsive icon dock (top on desktop, single-row bottom slider on mobile), fullscreen/minimize toggle, floating draggable inspector, 1-pointer drag panning, 2-pointer/trackpad pinch-to-zoom, color-coded Blueprint-style direct wire connect/disconnect, and staged Save/Revert with workspace-wide React Query invalidation.
+- **MCP tools (`lattice:read` & `lattice:write`)**: Core MCP exposes `lattice_get_neighborhood` (with opt-in `include_apps` requiring `extensions:read`), `lattice_search_elements`, `lattice_find_path`, `lattice_list_events`, `lattice_list_views`, `lattice_set_relationship`, and `lattice_manage_view`. All 12 tests in `apps/api/tests/test_lattice.py` pass against PostgreSQL `0033_lattice_notify`.

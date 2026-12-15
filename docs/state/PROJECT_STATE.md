@@ -1,5 +1,13 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+## Dashboard multitasking tabs, Lattice UI/MCP & production rollout · 2026-12-15
+
+- **Production database & deployments**: Production PostgreSQL (`supabase-postgres`) is migrated through `0033_lattice_notify` (`head`), with `lattice_references`, `lattice_events`, `lattice_views`, `lattice_invalidate()`, and all `lattice_signal` triggers active. Both Vercel production deployments (`void` API and `void-eua6` Web) are live and serving Lattice routes using periodic refresh (`LATTICE_DISTRIBUTED_ENABLED` unset).
+- **Dashboard multitasking tabs**: Added Chrome-style persistent tabs (`DashboardTabsProvider`, `DashboardTabBar`, `DashboardTabPanels`, `TabRouteView`) across all `/dashboard/*` pages and hosted apps, with `+` new-tab placement beside the last tab, close/middle-click, recently closed tab restoration, isolated per-tab route/query params, and CSS-hidden keep-alive panels so switching tabs preserves state and scroll position.
+- **Lattice full-view canvas & Blueprint wiring**: Updated `/dashboard/lattice` to render full-bleed with a responsive icon dock (top on desktop, single-row bottom slider on mobile), tooltips, fullscreen/minimize toggle, floating draggable inspector, 1-pointer canvas pan, 2-pointer/trackpad pinch-to-zoom, color-coded Blueprint-style direct wire connect/disconnect, and staged `Save changes` / `Revert` with workspace-wide React Query invalidation.
+- **Lattice MCP tools & `lattice:write`**: Added the `lattice:write` OAuth scope and expanded Core MCP tools to include `lattice_get_neighborhood` (with opt-in `include_apps` gated by `extensions:read`), `lattice_search_elements`, `lattice_find_path`, `lattice_list_events`, `lattice_list_views`, `lattice_set_relationship`, and `lattice_manage_view`.
+- **Sidebar hydration & Developer portal**: Added synchronous `sessionStorage` context/module hydration (`WorkspaceProvider` and `useHostedModules`) so Developer, My Apps, and Lattice links render immediately on dashboard load; removed dummy hash links from the Developer sidebar and styled the release package file input.
+
 ## Self-service GitHub publishing · 2026-12-13
 
 - The Developer Portal generates the publisher proof and accepts a GitHub URL or an owner/repository pair. External public sources use anonymous verification. Private sources use the optional platform GitHub App. Control verifies current proof and source access before approval and can download the immutable package. [ADR](../decisions/0028-marketplace-self-service-source.md)

@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Production state, Lattice UI/MCP & dashboard tabs · 2026-12-15
+
+- **Production DB & Vercel**: Verified production PostgreSQL at `0033_lattice_notify` (`head`) with `lattice_references`, `lattice_events`, `lattice_views`, `lattice_invalidate()`, and 51 `lattice_signal` trigger entries. Both Vercel production apps (`void` API at `https://void-omega-nine.vercel.app` and `void-eua6` Web at `https://void-eua6-ten.vercel.app`) are live.
+- **Dashboard multitasking & UI**: Implemented persistent Chrome-style tabs in `apps/web/src/components/dashboard/dashboard-tabs.tsx` and `tab-route-view.tsx`, full-bleed Lattice canvas with Blueprint-style colored connectors and staged Save/Revert in `apps/web/src/app/(dashboard)/dashboard/lattice/page.tsx`, and synchronous `sessionStorage` sidebar hydration. `pnpm -C apps/web build` passed (85/85 static pages).
+- **Lattice MCP & `lattice:write`**: Added `lattice:write` in `apps/api/src/services/oauth_service.py` and 6 new Lattice MCP tools (plus opt-in `include_apps` on `lattice_get_neighborhood`) in `apps/api/src/api/v1/mcp.py`. All 12 tests in `apps/api/tests/test_lattice.py` passed against a disposable local PostgreSQL instance at `0033_lattice_notify`. Note: existing ChatGPT OAuth connectors cache old `scopes_supported` until deleted and recreated.
+- **ORBIT Canvas & VDK**: `orbit.canvas` `0.3.0` on production lacks `elements` and `lattice:read`; `0.3.1` manifest updates and `orbit-canvas-0.3.1.voidapp` were prepared in `/Users/rijuraj/Abyss/personal codes/void-org/apps/orbit-canvas` for GitHub push, Developer Portal submission, VOID Control approval, and workspace consent. `@void-platform/vdk` remains `"private": true` in `packages/vdk/package.json`.
+
 ## Self-service GitHub publishing · 2026-12-13
 
 - Core and VOID Control implement anonymous public proofs, repository-scoped App tokens for private sources, and an authenticated Control package download. Production private linking requires one VOID-IND GitHub App configuration on Core and its install slug on the dashboard. [Operator setup](../architecture/EXTENSION_ARCHITECTURE.md#self-service-github-publishing)
