@@ -25,6 +25,14 @@ UiPath = Annotated[
 SchemaPath = Annotated[
     str, StringConstraints(pattern=rf"^schemas/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.json$", max_length=180)
 ]
+AppScriptPath = Annotated[
+    str, StringConstraints(pattern=rf"^app/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.js$", max_length=180)
+]
+AppStylePath = Annotated[
+    str, StringConstraints(pattern=rf"^app/(?:{ARTIFACT_PART}/)*{ARTIFACT_PART}\.css$", max_length=180)
+]
+# Hosts at or above this platform API version can run `runtime.type: "sandbox"` packages.
+SANDBOX_RUNTIME_MINIMUM = "1.1.0"
 
 
 def _database_text(value: str) -> str:
@@ -75,7 +83,8 @@ class Contribution(ManifestModel):
     id: Slug
     type: Literal["workspace.page", "project.tab"]
     title: Title
-    entry: UiPath
+    # Declarative modules point at a Core-rendered descriptor. Sandbox modules render the app bundle instead.
+    entry: UiPath | None = None
 
 
 class ToolOperation(ManifestModel):
@@ -154,8 +163,18 @@ class Storage(ManifestModel):
         return collections
 
 
-class Runtime(ManifestModel):
+class DeclarativeRuntime(ManifestModel):
     type: Literal["declarative"]
+
+
+class SandboxRuntime(ManifestModel):
+    """A publisher-built browser bundle that Core runs in an isolated, network-less frame."""
+    type: Literal["sandbox"]
+    entry: AppScriptPath
+    styles: AppStylePath | None = None
+
+
+Runtime = Annotated[DeclarativeRuntime | SandboxRuntime, Field(discriminator="type")]
 
 
 class ElementProvider(ManifestModel):
@@ -192,6 +211,20 @@ class ExtensionManifest(ManifestModel):
     runtime: Runtime
     storage: Storage
 
+    @property
+    def is_sandbox(self) -> bool:
+        return isinstance(self.runtime, SandboxRuntime)
+
+    def package_paths(self) -> set[str]:
+        """Every member a package for this manifest must contain, besides manifest.json."""
+        paths = {collection.schemaPath for collection in self.storage.collections}
+        paths.update(module.entry for module in self.modules if module.entry is not None)
+        if isinstance(self.runtime, SandboxRuntime):
+            paths.add(self.runtime.entry)
+            if self.runtime.styles is not None:
+                paths.add(self.runtime.styles)
+        return paths
+
     def canonical_document(self) -> dict:
         """Keep omitted optional declarations out of immutable v1 digests."""
         exclude = {key for key in ("tools", "knowledgeProviders", "elements") if not getattr(self, key)}
@@ -213,6 +246,15 @@ class ExtensionManifest(ManifestModel):
 
     @model_validator(mode="after")
     def check_declarations(self) -> Self:
+        if isinstance(self.runtime, SandboxRuntime):
+            if any(module.entry is not None for module in self.modules):
+                raise ValueError("sandbox modules render the app bundle and must not declare an entry")
+            if not self.modules:
+                raise ValueError("a sandbox app requires at least one module")
+            if _version_tuple(self.platformApi.minimum) < _version_tuple(SANDBOX_RUNTIME_MINIMUM):
+                raise ValueError(f"sandbox apps require platformApi.minimum of at least {SANDBOX_RUNTIME_MINIMUM}")
+        elif any(module.entry is None for module in self.modules):
+            raise ValueError("declarative modules require an entry")
         if self.id.partition(".")[0] != self.namespace:
             raise ValueError("application ID must begin with its declared namespace")
         if len(self.id.partition(".")[2]) > 40:

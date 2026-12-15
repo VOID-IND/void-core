@@ -232,3 +232,10 @@ Deploy the worker project to production and check for its startup log. On the AP
 ## Local VEP v1 integration
 
 See [Lattice](LATTICE.md) for the manifest binding, module consent, focused record retrieval, workspace filtering, local synchronization and benchmark results. ORBIT Snippets and ORBIT Repository exercise workspace notes and project-scoped notes independently. The latter's sandbox catalogue has no element mapping.
+
+## Code apps and the public SDK
+
+Apps can be written in any browser framework with the public SDK in `VOID-IND/void-sdk`, which provides `npm create void-app`, `@void-platform/cli` and `@void-platform/sdk`. A manifest with `"runtime": {"type": "sandbox", "entry": "app/main.js"}` and `platformApi.minimum` of at least `1.1.0` declares a code app. Its modules have no `entry`. `void build` writes `app/`, and `void pack` creates the same deterministic, deflated `.voidapp` that the GitHub build worker produces. The limits are 5 MiB of JS, 1 MiB of CSS and a 4 MiB compressed package. Core verifies the package digest in the browser and runs it in an opaque-origin, network-less frame. Records go through `/extension-host/workspaces/{ws}/modules/{installation}/{module}/app/collections/{c}/records` in the normal `workspace` and `project:<id>` partitions, so `elements` put them in Lattice.
+
+`void dev --live` creates a creator-only session through `/dev-sessions`. The developer approves its scopes once in VOID, and every save uploads a new revision. Enable code apps with `APP_RUNTIME_ENABLED=true` and live sessions with `DEV_SESSIONS_ENABLED=true`. To try both locally, run `VOID_APP_RUNTIME_DEMO=1 VOID_APP_DIR=/path/to/built-app bash examples/orbit-canvas/dev.sh`. The contract is in `void-sdk/docs/HOST_SPEC.md`, and the decision in [ADR 0030](../decisions/0030-code-apps-and-dev-sessions.md).
+

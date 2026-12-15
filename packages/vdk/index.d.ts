@@ -29,11 +29,15 @@ export interface HostedModule {
   version_id: string;
   module_id: string;
   title: string;
-  type: "note-board" | "whiteboard" | "sandbox-worker";
+  type: "note-board" | "whiteboard" | "sandbox-worker" | "app";
   installation_revision: number;
   lanes: { id: string; title: string }[];
   can_write: boolean;
   lattice_enabled?: boolean;
+  /** Set for code apps (`type: "app"`). */
+  app_id?: string | null;
+  app_version?: string | null;
+  artifact_digest?: string | null;
 }
 export type WhiteboardElement = {
   id?: string;

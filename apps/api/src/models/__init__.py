@@ -50,8 +50,10 @@ from src.models.developer_portal import PublisherBuild, PublisherBuildLog, Publi
 from src.models.marketplace import ControlAdminState, MarketplaceSubmission
 from src.models.extension_storage import ExtensionCollection, ExtensionRecord, ExtensionStorageCredential
 from src.models.extension_tools import ExtensionToolInvocation
+from src.models.dev_session import AppDevRecord, AppDevSession
 
 __all__ = [
+    "AppDevRecord", "AppDevSession",
     "Base",
     "MarketplaceSubmission",
     "PublisherRepository",

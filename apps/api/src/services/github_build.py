@@ -9,11 +9,11 @@ import shutil
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-from src.services.app_artifact import MAX_ARTIFACT_BYTES
+from src.services.app_artifact import MAX_UPLOAD_BYTES
 from src.services.github_marketplace import GitHubBuildSource
 
 BUILDER = "void-vdk-pack-v1"
-BUILD_TIMEOUT = 10
+BUILD_TIMEOUT = 20
 
 
 class BuildUnavailable(ValueError):
@@ -69,7 +69,7 @@ async def build_package(source: GitHubBuildSource) -> tuple[bytes, BuildProvenan
         output = scratch / "release.voidapp"
         spawned = asyncio.create_task(
             asyncio.create_subprocess_exec(
-                str(Path(node).resolve()), "--permission", "--max-old-space-size=64",
+                str(Path(node).resolve()), "--permission", "--max-old-space-size=128",
                 f"--allow-fs-read={scratch}", f"--allow-fs-write={output}",
                 str(runner / "bin" / "void-vdk.mjs"), "pack", str(package), str(output),
                 cwd=scratch, env={"TZ": "UTC"},
@@ -95,7 +95,7 @@ async def build_package(source: GitHubBuildSource) -> tuple[bytes, BuildProvenan
             raise BuildFailed("The local build timed out.") from exc
         if code == 9:
             raise BuildUnavailable("The local Node installation does not support the VDK builder options.")
-        if code != 0 or not output.is_file() or not 0 < output.stat().st_size <= MAX_ARTIFACT_BYTES:
+        if code != 0 or not output.is_file() or not 0 < output.stat().st_size <= MAX_UPLOAD_BYTES:
             raise BuildFailed("The local VDK could not build a valid package from this commit.")
         payload = output.read_bytes()
 

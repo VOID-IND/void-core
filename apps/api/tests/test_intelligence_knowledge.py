@@ -288,7 +288,9 @@ async def test_provider_timeout_and_failure_share_bounded_retrieval_without_hidi
         return await read(self, context, name, projection, limit, **kwargs)
 
     monkeypatch.setattr(ExtensionStorageService, "project_knowledge", intercept)
-    monkeypatch.setattr(intelligence_knowledge, "PROVIDER_TIMEOUT", 0.2)
+    # The server statement timeout is 75% of this budget. Keep the remaining client-side margin wide enough that a GC
+    # pause cannot let asyncio cancel mid-statement, which would poison the single connection the test harness shares.
+    monkeypatch.setattr(intelligence_knowledge, "PROVIDER_TIMEOUT", 1.0)
     answer = data(await ask(registry, registry.workspace, actor))
     assert answer["used_app_knowledge"] and answer["citations"][0]["pin"]["provider_id"] == "workspace-whiteboards"
     assert [field for field, _, _ in calls] == ["slow", "broken", "elements", "elements", "elements"]

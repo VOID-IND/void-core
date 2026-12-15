@@ -53,6 +53,11 @@ if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
   node apps/api/tests/fixtures/sandbox-panel/stage.mjs "$demo/sandbox-panel"
 fi
 
+export APP_RUNTIME_ENABLED=false DEV_SESSIONS_ENABLED=false
+if [[ "${VOID_APP_RUNTIME_DEMO:-0}" == 1 ]]; then
+  # Code apps built with @void-platform/cli, plus `void dev --live` sessions.
+  export APP_RUNTIME_ENABLED=true DEV_SESSIONS_ENABLED=true
+fi
 export CENTRAL_MARKETPLACE_ENABLED=false NEXT_PUBLIC_CENTRAL_MARKETPLACE_ENABLED=false HOSTED_EXTENSION_PLATFORM_ENABLED=false
 export PRIVATE_MARKETPLACE_ENABLED=false NEXT_PUBLIC_PRIVATE_MARKETPLACE_ENABLED=false
 export DEVELOPER_PORTAL_ENABLED=false NEXT_PUBLIC_DEVELOPER_PORTAL_ENABLED=false
@@ -115,6 +120,11 @@ else
     if [[ "${VOID_SANDBOX_DEMO:-0}" == 1 ]]; then
       VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
         "$demo/sandbox-panel" "$NEXT_PUBLIC_API_URL" "$workspace"
+    fi
+    if [[ "${VOID_APP_RUNTIME_DEMO:-0}" == 1 && -n "${VOID_APP_DIR:-}" ]]; then
+      # Offer a built code app (run `void build` in it first) so it can be installed from Market.
+      VOID_ACCESS_TOKEN="$seed_token" node packages/vdk/bin/void-vdk.mjs offer-local \
+        "$VOID_APP_DIR" "$NEXT_PUBLIC_API_URL" "$workspace"
     fi
   done
 fi

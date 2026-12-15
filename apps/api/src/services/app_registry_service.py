@@ -185,7 +185,7 @@ class AppRegistryService:
         try:
             verified = await run_in_threadpool(
                 verify_artifact, raw, expected_digest, release.manifest_digest, platform_api_version,
-                allow_sandbox=settings.sandbox_ui_available,
+                allow_sandbox=settings.sandbox_ui_available, allow_app=settings.app_runtime_available,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -347,7 +347,11 @@ async def test_artifact_verification_binds_bytes_and_release_manifest(registry, 
     assert (await registry.upload(pub_id, release_id, raw, actor=registry.member)).status_code == 404
     assert (await registry.upload(pub_id, release_id, raw, digest="0" * 64)).status_code == 422
     assert (await registry.upload(pub_id, release_id, b"ordinary non-ZIP data")).status_code == 422
-    assert (await registry.upload(pub_id, release_id, raw + b" " * (512 * 1024))).status_code == 413
+    # Bodies above the 4 MiB upload ceiling are refused before parsing.
+    assert (await registry.upload(pub_id, release_id, raw + b" " * (4 * 1024 * 1024))).status_code == 413
+    # Declarative packages keep their 512 KiB limit, reported with the reason.
+    oversized = await registry.upload(pub_id, release_id, raw + b" " * (512 * 1024))
+    assert oversized.status_code == 422
     changed_manifest = package_for(dict(registry_manifest, name="Different metadata"))
     assert (await registry.upload(pub_id, release_id, changed_manifest)).status_code == 422
     extra_member = package_for(registry_manifest, {"ui/undeclared.json": {}})

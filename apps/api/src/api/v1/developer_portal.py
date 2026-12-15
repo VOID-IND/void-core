@@ -17,7 +17,7 @@ from src.schemas.developer_portal import (
     RepositoryLinkResponse, RetryBuildRequest,
 )
 from src.schemas.marketplace import CommitSha, SubmissionResponse
-from src.services.app_artifact import MAX_ARTIFACT_BYTES
+from src.services.app_artifact import MAX_UPLOAD_BYTES
 from src.services.build_queue import BuildQueue
 from src.services.developer_portal import DeveloperPortal
 from src.services.github_marketplace import GitHubSourceVerifier
@@ -76,7 +76,7 @@ async def upload_release(
     publisher_id: UUID, link_id: UUID, workspace_id: UUID, commit_sha: CommitSha,
     request: Request, actor: Actor, portal: Portal,
 ):
-    package = await read_bounded_body(request, "application/zip", MAX_ARTIFACT_BYTES)
+    package = await read_bounded_body(request, "application/zip", MAX_UPLOAD_BYTES)
     submission, release = await portal.submit(
         actor, publisher_id, link_id, workspace_id, commit_sha, package, PLATFORM_API_VERSION,
     )

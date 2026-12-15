@@ -122,19 +122,41 @@
           "type": "string"
         },
         "entry": {
-          "maxLength": 180,
-          "pattern": "^ui/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.json$",
-          "title": "Entry",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 180,
+              "pattern": "^ui/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.json$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entry"
         }
       },
       "required": [
         "id",
         "type",
-        "title",
-        "entry"
+        "title"
       ],
       "title": "Contribution",
+      "type": "object"
+    },
+    "DeclarativeRuntime": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "declarative",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "DeclarativeRuntime",
       "type": "object"
     },
     "ElementProvider": {
@@ -283,19 +305,41 @@
       "title": "PlatformCompatibility",
       "type": "object"
     },
-    "Runtime": {
+    "SandboxRuntime": {
       "additionalProperties": false,
+      "description": "A publisher-built browser bundle that Core runs in an isolated, network-less frame.",
       "properties": {
         "type": {
-          "const": "declarative",
+          "const": "sandbox",
           "title": "Type",
           "type": "string"
+        },
+        "entry": {
+          "maxLength": 180,
+          "pattern": "^app/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.js$",
+          "title": "Entry",
+          "type": "string"
+        },
+        "styles": {
+          "anyOf": [
+            {
+              "maxLength": 180,
+              "pattern": "^app/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\\.css$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Styles"
         }
       },
       "required": [
-        "type"
+        "type",
+        "entry"
       ],
-      "title": "Runtime",
+      "title": "SandboxRuntime",
       "type": "object"
     },
     "Storage": {
@@ -465,7 +509,22 @@
       "$ref": "#/$defs/Permissions"
     },
     "runtime": {
-      "$ref": "#/$defs/Runtime"
+      "discriminator": {
+        "mapping": {
+          "declarative": "#/$defs/DeclarativeRuntime",
+          "sandbox": "#/$defs/SandboxRuntime"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DeclarativeRuntime"
+        },
+        {
+          "$ref": "#/$defs/SandboxRuntime"
+        }
+      ],
+      "title": "Runtime"
     },
     "storage": {
       "$ref": "#/$defs/Storage"

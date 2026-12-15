@@ -1,4 +1,13 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
+## Code apps, public SDK and live dev sessions · 2026-12-15
+- **Runtime:** manifest v1 accepts `runtime.type: "sandbox"` for apps built with the public SDK (`VOID-IND/void-sdk`). The platform API is now `1.1.0`.
+  - Limits: 5 MiB of JS, 1 MiB of CSS and a 4 MiB compressed package. Code app packages are deflated.
+  - Declarative packages and their existing digests are unchanged.
+- **Frame:** Core web verifies the package SHA-256 in the browser and runs the bundle in an opaque-origin, network-less `srcdoc` frame. The frame talks to Core through bridge protocol v1.
+- **Storage:** records use the normal extension storage partitions, so Lattice, Intelligence and tools work unchanged.
+- **Live sessions:** migration `0034_app_dev_sessions` adds creator-only `void dev --live` sessions.
+- **Builds and review:** the GitHub build worker and `void pack` produce byte-identical packages. Control can download packages up to 4 MiB.
+- **Flags:** `APP_RUNTIME_ENABLED` and `DEV_SESSIONS_ENABLED`, both off by default. [ADR 0030](../decisions/0030-code-apps-and-dev-sessions.md)
 
 ## Dashboard multitasking tabs, Lattice UI/MCP & production rollout · 2026-12-15
 

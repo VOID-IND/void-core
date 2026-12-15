@@ -25,10 +25,10 @@ from src.schemas.app_registry import (
 )
 from src.schemas.common import ResponseEnvelope
 from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, parse_extension_manifest
-from src.services.app_artifact import MAX_ARTIFACT_BYTES
+from src.services.app_artifact import MAX_UPLOAD_BYTES
 from src.services.app_registry_service import AppRegistryService
 
-PLATFORM_API_VERSION = "1.0.0"
+PLATFORM_API_VERSION = "1.1.0"
 
 
 def _service(db: Annotated[AsyncSession, Depends(get_db)]) -> AppRegistryService:
@@ -119,7 +119,7 @@ async def admit_artifact(
     publisher_id: UUID, version_id: UUID, request: Request, actor: Actor, registry: Registry,
     digest: Annotated[str, Header(alias="X-Artifact-SHA256", pattern=r"^[0-9a-f]{64}$")],
 ):
-    raw = await read_bounded_body(request, "application/zip", MAX_ARTIFACT_BYTES)
+    raw = await read_bounded_body(request, "application/zip", MAX_UPLOAD_BYTES)
     artifact = await registry.admit_artifact(actor, publisher_id, version_id, raw, digest, PLATFORM_API_VERSION)
     return ResponseEnvelope(data=ArtifactResponse.model_validate(artifact))
 

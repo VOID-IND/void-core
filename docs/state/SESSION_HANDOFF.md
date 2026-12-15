@@ -1,4 +1,22 @@
 # SESSION HANDOFF PROTOCOL — VOID
+## Code apps and live dev sessions · 2026-12-15
+- **Verification:**
+  - API: 168 tests pass, and `alembic check` reports no drift at `0034_app_dev_sessions`.
+  - Web: the production build passes.
+  - Parity: `node apps/web/scripts/test-app-bridge.mjs` passes against `../void-sdk`.
+  - Browser: Chrome on the local stack (`VOID_APP_RUNTIME_DEMO=1 VOID_APP_DIR=… bash examples/orbit-canvas/dev.sh`) covered Market consent, install, the opaque frame, storage, reload persistence, Lattice node `acme.hello.task`, and `void dev --live` with consent, live reload and dev-record isolation.
+- **Production rollout:**
+  1. Apply `0034_app_dev_sessions`.
+  2. Deploy the API, then the web app.
+  3. Set `APP_RUNTIME_ENABLED=true` on the API, which accepts and runs code apps. Optionally set `DEV_SESSIONS_ENABLED=true` for `void dev --live`.
+  4. Deploy VOID Control, which raises the package download cap to 4 MiB.
+  5. Redeploy the build worker. It needs the updated `packages/vdk` packer.
+- **Coupling with the SDK:** keep `fflate` pinned at `0.8.3` in both `packages/vdk` and `@void-platform/cli`, or digests diverge.
+- **Known gaps:**
+  - Dev-session records do not appear in Lattice until the app is installed.
+  - Workspace-page apps still require workspace settings capability, the same as hosted boards.
+  - The older `test-sandbox-ui.mjs`, `test-marketplace.mjs` and `test-developer-portal.mjs` scripts need `playwright-core`, which is not installed. That predates this change.
+  - `test_intelligence_knowledge` now uses a 1 s provider budget, because 0.2 s raced with GC pauses on the shared test connection.
 
 ## Production state, Lattice UI/MCP & dashboard tabs · 2026-12-15
 

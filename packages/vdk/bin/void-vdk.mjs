@@ -6,6 +6,16 @@ import { zipSync } from "fflate";
 import { createVoidTransport } from "../index.mjs";
 
 const MAX_PACKAGE = 512 * 1024;
+// Code apps (runtime "sandbox"). Must match @void-platform/cli so local and server packs have the same digest.
+const MAX_APP_PACKAGE = 4 * 1024 * 1024;
+const MAX_APP_EXPANDED = 8 * 1024 * 1024;
+const appScript = /^app\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.js$/;
+const appStyle = /^app\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.css$/;
+function memberLimit(path) {
+  if (appScript.test(path)) return 5 * 1024 * 1024;
+  if (appStyle.test(path)) return 1024 * 1024;
+  return 256 * 1024;
+}
 const modulePath = /^ui\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.json$/;
 const schemaPath = /^schemas\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.json$/;
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -50,23 +60,29 @@ async function packageDirectory(directory) {
       throw new Error("Unsupported VOID knowledge retrieval contract.");
     }
   }
-  const modules = manifest.modules.map(({ entry }) => entry);
+  const sandbox = manifest.runtime?.type === "sandbox";
+  const modules = sandbox ? [] : manifest.modules.map(({ entry }) => entry);
   const schemas = manifest.storage.collections.map(({ schemaPath }) => schemaPath);
+  const bundle = sandbox ? [manifest.runtime.entry, ...(manifest.runtime.styles ? [manifest.runtime.styles] : [])] : [];
   if (!modules.every((path) => typeof path === "string" && modulePath.test(path)) ||
-      !schemas.every((path) => typeof path === "string" && schemaPath.test(path))) {
+      !schemas.every((path) => typeof path === "string" && schemaPath.test(path)) ||
+      (sandbox && (!appScript.test(bundle[0]) || (bundle[1] !== undefined && !appStyle.test(bundle[1])) ||
+        manifest.modules.some((module) => module.entry !== undefined)))) {
     throw new Error("Manifest module or collection paths are outside the supported package layout.");
   }
   const entries = { "manifest.json": manifestBytes };
   let expanded = manifestBytes.length;
-  for (const path of [...new Set([...modules, ...schemas])].sort()) {
-    const bytes = await read(path, 256 * 1024);
-    JSON.parse(bytes);
+  for (const path of [...new Set([...modules, ...schemas, ...bundle])].sort()) {
+    const bytes = await read(path, memberLimit(path));
+    if (path.endsWith(".json")) JSON.parse(bytes);
+    else if (bytes.length === 0) throw new Error(`Empty package member: ${path}`);
     expanded += bytes.length;
-    if (expanded > 2 * 1024 * 1024) throw new Error("Package exceeds the expanded size limit.");
+    if (expanded > (sandbox ? MAX_APP_EXPANDED : 2 * 1024 * 1024)) throw new Error("Package exceeds the expanded size limit.");
     entries[path] = bytes;
   }
-  const artifact = zipSync(entries, { level: 0, mtime: new Date(1980, 0, 1) });
-  if (artifact.byteLength > MAX_PACKAGE) throw new Error("Package exceeds 512 KiB.");
+  // Declarative packages stay stored (level 0) so existing release digests never change.
+  const artifact = zipSync(entries, { level: sandbox ? 9 : 0, mtime: new Date(1980, 0, 1) });
+  if (artifact.byteLength > (sandbox ? MAX_APP_PACKAGE : MAX_PACKAGE)) throw new Error("Package exceeds its size limit.");
   return { artifact, manifest, manifestBytes };
 }
 

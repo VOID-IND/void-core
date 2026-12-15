@@ -23,6 +23,8 @@ from src.api.v1.marketplace import router as marketplace_router
 from src.api.v1.developer_portal import router as developer_portal_router
 from src.api.v1.extension_host import router as extension_host_router
 from src.api.v1.sandbox_ui import router as sandbox_router, storage_router as sandbox_storage_router
+from src.api.v1.app_runtime import router as app_runtime_router
+from src.api.v1.dev_sessions import router as dev_sessions_router
 from src.api.v1.extension_storage import credential_router, router as extension_storage_router
 
 api_v1_router = APIRouter()
@@ -50,6 +52,8 @@ api_v1_router.include_router(extension_storage_router)
 api_v1_router.include_router(extension_host_router)
 api_v1_router.include_router(sandbox_router)
 api_v1_router.include_router(sandbox_storage_router)
+api_v1_router.include_router(app_runtime_router)
+api_v1_router.include_router(dev_sessions_router)
 api_v1_router.include_router(marketplace_router)
 api_v1_router.include_router(developer_portal_router)
 

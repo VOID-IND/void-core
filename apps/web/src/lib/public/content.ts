@@ -58,16 +58,20 @@ export const articles: Article[] = [
     ],
   },
   {
-    mode: "human", slug: "vdk", group: "Build applications", title: "VDK quickstart",
-    summary: "Structure an independent repository and produce a reproducible .voidapp package.",
+    mode: "human", slug: "vdk", group: "Build applications", title: "Build an app",
+    summary: "Create a VOID app with any web framework, preview it locally and run it live in your workspace.",
     sections: [
-      { title: "Start with a manifest", paragraphs: ["Use a standalone repository. Commit void.manifest.json at its root and add the module descriptors under ui/ and schemas under schemas/ that it references. Validate the manifest against the public v1 JSON Schema."] },
-      { title: "Package a release", paragraphs: ["With Node.js 20 or newer and an authorized VOID VDK checkout with dependencies installed, run the following from VOID Core's root. Replace the app path with your checkout. The output file must be new."], commands: [
-        { label: "macOS", value: "node packages/vdk/bin/void-vdk.mjs pack ../apps/my-app /tmp/my-app.voidapp\nshasum -a 256 /tmp/my-app.voidapp" },
-        { label: "Linux", value: "node packages/vdk/bin/void-vdk.mjs pack ../apps/my-app /tmp/my-app.voidapp\nsha256sum /tmp/my-app.voidapp" },
-        { label: "Windows", value: 'node packages/vdk/bin/void-vdk.mjs pack ../apps/my-app ./my-app.voidapp\nGet-FileHash ./my-app.voidapp -Algorithm SHA256' },
+      { title: "Create a project", paragraphs: ["Use Node.js 20 or newer. The generator creates a standalone repository with a manifest, a sample collection schema, Lattice element mappings, tests and a CI workflow. Pick the React or vanilla TypeScript template."], commands: [
+        { label: "npm", value: "npm create void-app@latest my-app\ncd my-app\nnpm install\nnpm run dev" },
+        { label: "pnpm", value: "pnpm create void-app my-app\ncd my-app\npnpm install\npnpm dev" },
       ] },
-      { title: "Test the installation", paragraphs: ["Test in a disposable loopback VOID workspace. Verify the module loads after consent, storage persists on reload, another workspace has its own records, and disabling the installation removes access."] },
+      { title: "Preview locally", paragraphs: ["npm run dev opens a local preview at localhost:3000 with hot reload. It runs your app in the same sandboxed frame VOID uses: an opaque origin with no network access. Records are stored in the browser and checked against your schemas. The preview shows a data inspector, a request log, manifest checks, theme and read-only toggles, and mobile widths."] },
+      { title: "Use the SDK", paragraphs: ["Call connect() from @void-platform/sdk once at startup, or wrap a React tree in VoidProvider. Read and write records with app.storage.collection(name) or the useCollection hook. Your app cannot call the network. Everything goes through VOID, which checks permissions on every call."], code: "import { connect } from \"@void-platform/sdk\";\n\nconst app = await connect();\nconst tasks = app.storage.collection<{ title: string; done: boolean }>(\"tasks\");\nawait tasks.create({ title: \"Ship it\", done: false });" },
+      { title: "Test inside VOID before review", paragraphs: ["Sign in once, then start a live session. VOID shows the build only to you, labels it as a development build, and asks you to approve its permissions. Every save uploads a new revision and the page reloads it. Records from a live session stay separate from the workspace."], commands: [
+        { label: "Terminal", value: "npx void login\nnpx void dev --live --workspace \"My workspace\"" },
+      ] },
+      { title: "Show up in Lattice", paragraphs: ["Add an elements entry for each collection users care about, with a type, a primitive (entity, document, visual or dataset) and a title field. VOID then lists the records in Lattice and lets people link them to projects and research. void validate warns when a collection has no mapping."] },
+      { title: "Limits", paragraphs: ["Up to 5 MiB of minified JavaScript and 1 MiB of CSS. The compressed package can be up to 4 MiB. Records can be up to 16 KiB, with 16 collections and 16 modules. Images and fonts are inlined into the bundle."] },
     ],
   },
   {
@@ -75,7 +79,7 @@ export const articles: Article[] = [
     summary: "Declare app identity, platform range, workspace and project modules, and storage collections.",
     sections: [
       { title: "Match your publisher namespace", paragraphs: ["The manifest ID is a lowercase namespace and app name separated by a dot. The publisher owns the namespace. Increase the semantic version for a changed release and declare the compatible platform API range."] },
-      { title: "Choose a supported surface", paragraphs: ["Use workspace.page for a workspace module or project.tab for a project view. A note-board or whiteboard descriptor runs through the declarative host. A sandbox-worker workspace page requires the sandbox feature and a supported artifact."] },
+      { title: "Choose a supported surface", paragraphs: ["Use workspace.page for a workspace module or project.tab for a project view. A code app declares runtime type sandbox, with an entry under app/ and platformApi.minimum of at least 1.1.0. Its modules have no entry, because they all render your bundle. A declarative app instead points each module at a note-board or whiteboard descriptor under ui/."] },
       { title: "Declare your permissions", paragraphs: ["Request only the scopes the features need. A collection requires its own schema declaration. When adding Intelligence or tools, use the documented versioned declarations and check that the target runtime supports them."] },
     ],
   },
@@ -93,7 +97,7 @@ export const articles: Article[] = [
     summary: "Link a GitHub repository, submit a package and follow its review status.",
     sections: [
       { title: "Link the source repository", paragraphs: ["Enable developer access with a verified standard account. Select or register a publisher, then link the app ID and GitHub repository under Developer. For self-service linking, commit the generated void-publisher.json proof on the default branch. Private self-service requires the marketplace GitHub App to be configured and installed on that repository."] },
-      { title: "Submit a pinned release", steps: ["Build the .voidapp file with the VDK.", "Select the linked repository and enter the full source commit SHA.", "Upload the matching package and submit it for review. Use the manual upload path when hosted background builds are unavailable."] },
+      { title: "Submit a pinned release", steps: ["Run void build, then commit and push, including the app/ folder. Reviewers approve exactly these bytes.", "Run void submit. VOID builds the pushed commit and creates a review submission. Use void submit --upload to send your local package when hosted builds are unavailable.", "void pack prints the package SHA-256. It matches the digest VOID builds from the same commit."] },
       { title: "Follow the decision", paragraphs: ["Release history shows pending, approved, or rejected submissions. The review checks the publisher, commit, artifact, and requested scopes. Approved releases become discoverable in Market. Workspace managers grant installation consent separately."], diagram: ["GitHub commit", "Verified artifact", "Review decision", "Market", "Workspace consent"] },
     ],
   },
@@ -153,8 +157,8 @@ export const articles: Article[] = [
     mode: "agents", slug: "builder", group: "Build and test", title: "Build an application",
     summary: "Implement a small, independently packaged application with isolated storage.",
     sections: [
-      { title: "Build prompt", code: "Create a VOID application in its own repository. Add a manifest with a registered publisher namespace and minimal permissions. Use a supported host module, one schema-validated collection, and meaningful empty and error states. Package it with the VDK. Test install consent, cross-workspace isolation, reload persistence, and disable." },
-      { title: "Acceptance checklist", steps: ["The VDK produces the same artifact for the same inputs.", "A permitted manager can install the declared version and scopes.", "Two workspaces cannot read each other's records.", "Disable prevents further data access and unloads the module."] },
+      { title: "Build prompt", code: "Create a VOID application with `npm create void-app@latest <name> -- --yes --namespace <publisher>`. Read AGENTS.md and void.manifest.json in the generated project. Keep permissions minimal, declare one schema per collection, and map user-facing collections with `elements` so records appear in Lattice. Persist data only through `app.storage` from @void-platform/sdk, because the frame has no network. Add meaningful empty, loading and error states styled with the --void-* CSS variables. Run `npx void validate`, `npm test` and `npx void build`, then preview with `npx void dev`." },
+      { title: "Acceptance checklist", steps: ["`npx void validate --strict` passes and `npx void build --check` reports app/ is up to date.", "`npx void pack` gives the same SHA-256 on repeated runs.", "The app works in `void dev` in both read-only and editable modes, and at 375px width.", "In `void dev --live`, records persist across reloads and the app asks for no unexpected permissions."] },
     ],
   },
   {

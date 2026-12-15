@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     LATTICE_DISTRIBUTED_ENABLED: bool = False
     PRIVATE_APP_REGISTRY_ENABLED: bool = False
     SANDBOXED_EXTENSION_UI_ENABLED: bool = False
+    # Code apps built with @void-platform/sdk (`runtime.type: "sandbox"`).
+    APP_RUNTIME_ENABLED: bool = False
+    # Unreviewed, creator-only live previews driven by `void dev --live`.
+    DEV_SESSIONS_ENABLED: bool = False
     PRIVATE_MARKETPLACE_ENABLED: bool = False
     DEVELOPER_PORTAL_ENABLED: bool = False
     GITHUB_BUILDS_ENABLED: bool = False
@@ -63,6 +67,15 @@ class Settings(BaseSettings):
             )
         )
 
+    @property
+    def app_runtime_available(self) -> bool:
+        return (
+            self.APP_RUNTIME_ENABLED and self.PRIVATE_APP_REGISTRY_ENABLED
+            and (self.local_extension_platform or self.hosted_extension_platform)
+        )
+    @property
+    def dev_sessions_available(self) -> bool:
+        return self.DEV_SESSIONS_ENABLED and self.app_runtime_available
     @property
     def sandbox_ui_available(self) -> bool:
         return self.SANDBOXED_EXTENSION_UI_ENABLED and (self.local_extension_platform or self.hosted_extension_platform)

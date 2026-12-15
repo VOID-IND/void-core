@@ -44,3 +44,13 @@ Confirm both Vercel projects are connected to the organization repository and th
 2. In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client**:
    - Add `https://<your-api-project>.vercel.app/api/v1/auth/google/callback` to **Authorized redirect URIs**.
    - Add `https://<your-web-project>.vercel.app` to **Authorized JavaScript origins**.
+
+## Code apps (ADR 0030)
+
+1. Run `alembic upgrade head` against production to apply `0034_app_dev_sessions`.
+2. On the API project, set `APP_RUNTIME_ENABLED=true`, plus `DEV_SESSIONS_ENABLED=true` for `void dev --live`. These need the existing hosted extension platform settings (`PRIVATE_APP_REGISTRY_ENABLED`, `HOSTED_EXTENSION_PLATFORM_ENABLED` and `HOSTED_EXTENSION_FRONTEND_ORIGIN`).
+3. Redeploy the API, then the web app. The web app needs no new variables.
+4. Redeploy VOID Control and the build worker (`bash deploy/build-worker/stage.sh`).
+
+Packages stay under 4 MiB, so they fit the 4.5 MB Vercel request and response limit.
+

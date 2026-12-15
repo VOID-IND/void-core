@@ -13,7 +13,7 @@ from src.core.config import settings
 from src.models.app_registry import RegistryAppArtifact, RegistryAppVersion, WorkspaceAppInstallation
 from src.models.project import Project
 from src.models.user import User
-from src.schemas.declarative_host import BoardModule, HostedModule, ModuleDescriptor, SandboxModule
+from src.schemas.declarative_host import AppRuntimeModule, BoardModule, HostedModule, ModuleDescriptor, SandboxModule
 from src.schemas.extension_manifest import Contribution, ExtensionManifest
 from src.services.app_artifact import read_board_modules
 from src.services.app_registry_service import AppRegistryService
@@ -33,7 +33,8 @@ class ResolvedBoard:
     view: HostedModule
     storage: StorageContext
     collection: str
-    descriptor: ModuleDescriptor
+    descriptor: ModuleDescriptor | AppRuntimeModule
+    manifest: ExtensionManifest | None = None
 
 
 class DeclarativeHost:
@@ -64,9 +65,10 @@ class DeclarativeHost:
 
     @staticmethod
     def _view(
-        installation: WorkspaceAppInstallation, surface: HostSurface, module: Contribution, board: ModuleDescriptor,
-        manifest: ExtensionManifest,
+        installation: WorkspaceAppInstallation, surface: HostSurface, module: Contribution,
+        board: ModuleDescriptor | AppRuntimeModule, manifest: ExtensionManifest,
     ) -> HostedModule:
+        app = isinstance(board, AppRuntimeModule)
         return HostedModule(
             installation_id=installation.id, version_id=installation.version_id, module_id=module.id,
             installation_revision=installation.revision,
@@ -75,13 +77,16 @@ class DeclarativeHost:
                 item.moduleId == module.id for item in manifest.elements
             ),
             can_write=surface.can_write and "storage:write" in installation.approved_scopes,
+            app_id=manifest.id if app else None, app_version=manifest.version if app else None,
+            artifact_digest=installation.artifact_digest if app else None,
         )
 
     async def discover(
         self, actor: User, workspace_id: UUID, project_id: UUID | None, before: UUID | None, limit: int,
     ) -> tuple[list[HostedModule], UUID | None]:
         surface = await self.surface(actor, workspace_id, project_id)
-        required = ["storage:read", "projects:read"] if project_id is not None else ["storage:read"]
+        # Code apps may have no storage, so storage:read is checked per runtime below.
+        required = ["projects:read"] if project_id is not None else []
         query = (
             select(WorkspaceAppInstallation, RegistryAppVersion.manifest, RegistryAppArtifact.id)
             .join(RegistryAppVersion, RegistryAppVersion.id == WorkspaceAppInstallation.version_id)
@@ -103,6 +108,13 @@ class DeclarativeHost:
             candidates = [module for module in manifest.modules if module.type == surface.kind]
             if not candidates:
                 continue
+            if manifest.is_sandbox:
+                if settings.app_runtime_available:
+                    found.extend(self._view(installation, surface, module, AppRuntimeModule(), manifest)
+                                 for module in candidates)
+                continue
+            if "storage:read" not in installation.approved_scopes:
+                continue
             package = await self.db.scalar(select(RegistryAppArtifact.payload).where(
                 RegistryAppArtifact.id == artifact_id, RegistryAppArtifact.revoked_at.is_(None)
             ))
@@ -121,8 +133,9 @@ class DeclarativeHost:
 
     async def resolve(
         self, actor: User, workspace_id: UUID, installation_id: UUID, module_id: str, project_id: UUID | None,
-        *, write: bool = False, revision: int | None = None,
+        *, write: bool = False, revision: int | None = None, collection: str | None = None,
     ) -> ResolvedBoard:
+        """Resolve one hosted module. Code apps can use any declared collection, so they pass `collection`."""
         surface = await self.surface(actor, workspace_id, project_id)
         if write and not surface.can_write:
             raise HTTPException(status_code=403, detail="Project edit capability is required.")
@@ -166,13 +179,37 @@ class DeclarativeHost:
         module = next((item for item in manifest.modules if item.id == module_id and item.type == surface.kind), None)
         if module is None:
             raise HTTPException(status_code=404, detail="Module not found on this surface.")
+        required = set()
+        if project_id is not None:
+            required.add("projects:read")
+        if not manifest.is_sandbox or collection is not None:
+            required.add("storage:read")
+        if write:
+            required.add("storage:write")
+        if not required <= set(installation.approved_scopes):
+            raise HTTPException(status_code=403, detail="Required module scopes are not granted.")
+        collections = {item.name: item for item in manifest.storage.collections}
+        if manifest.is_sandbox:
+            if not settings.app_runtime_available:
+                raise HTTPException(status_code=404, detail="Code apps are not enabled.")
+            if collection is not None and collection not in collections:
+                raise HTTPException(status_code=404, detail="Collection is not declared by this app.")
+            # Same partitions as hosted boards, so Lattice, Intelligence and quotas treat code apps identically.
+            return ResolvedBoard(
+                view=self._view(installation, surface, module, AppRuntimeModule(), manifest),
+                storage=StorageContext(
+                    workspace_id, installation.id, artifact_id,
+                    {collection: collections[collection]} if collection is not None else {},
+                    context_key=surface.context_key,
+                ),
+                collection=collection or "", descriptor=AppRuntimeModule(), manifest=manifest,
+            )
 
         try:
             boards = await run_in_threadpool(read_board_modules, package, {module.entry})
         except ValueError as exc:
             raise HTTPException(status_code=409, detail="Module descriptor is unavailable.") from exc
         board = boards.get(module.entry)
-        collections = {collection.name: collection for collection in manifest.storage.collections}
         if board is None or board.collection not in collections:
             raise HTTPException(status_code=404, detail="Hosted board not found.")
         if isinstance(board, SandboxModule):
@@ -187,5 +224,5 @@ class DeclarativeHost:
                 workspace_id, installation.id, artifact_id, {board.collection: collections[board.collection]},
                 context_key=context_key,
             ),
-            collection=board.collection, descriptor=board,
+            collection=board.collection, descriptor=board, manifest=manifest,
         )

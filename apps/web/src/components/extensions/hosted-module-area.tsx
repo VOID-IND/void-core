@@ -6,7 +6,9 @@ import {
   BoardNote, HostedModule, RecordItem,
 } from "@void-platform/vdk";
 import { Button } from "@/components/ui/button";
-import { host, useHostedModules } from "./extension-client";
+import { AppFrame } from "./app-frame";
+import { host, installedApp, useHostedModules } from "./extension-client";
+import { useQueryClient } from "@tanstack/react-query";
 import { RecordLinks } from "./lattice-links";
 import { SandboxPanel } from "./sandbox-panel";
 import { WhiteboardModule } from "./whiteboard-module";
@@ -232,6 +234,27 @@ function NoteBoard({
   );
 }
 
+function InstalledApp({ module, workspaceId, projectId }: { module: HostedModule; workspaceId: string; projectId?: string }) {
+  const client = useQueryClient();
+  const api = useMemo(() => installedApp(workspaceId, module, projectId), [workspaceId, module, projectId]);
+  if (!module.artifact_digest || !module.app_id) return null;
+  return (
+    <AppFrame
+      title={module.title}
+      expectedDigest={module.artifact_digest}
+      loadPackage={api.loadPackage}
+      check={api.check}
+      storage={api.storage}
+      onUnavailable={() => void client.invalidateQueries({ queryKey: ["hosted-modules", workspaceId] })}
+      context={{
+        app: { id: module.app_id, version: module.app_version ?? "" },
+        module: { id: module.module_id, type: projectId ? "project.tab" : "workspace.page" },
+        workspaceId, projectId: projectId ?? null, canWrite: module.can_write, dev: false,
+      }}
+    />
+  );
+}
+
 export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
   workspaceId: string;
   projectId?: string;
@@ -255,7 +278,7 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
       id={projectId ? "project-apps" : undefined}
       aria-label={projectId ? "Project apps" : "Workspace apps"}
       className={
-        active?.type === "whiteboard" && moduleKey
+        (active?.type === "whiteboard" || active?.type === "app") && moduleKey
           ? "flex min-h-0 flex-1 flex-col"
           : "min-w-0 space-y-4"
       }
@@ -281,6 +304,10 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
       )}
       {active?.type === "whiteboard" && (
         <WhiteboardModule key={`${workspaceId}:${projectId}:${keyOf(active)}:${active.installation_revision}`} module={active}
+          workspaceId={workspaceId} projectId={projectId} />
+      )}
+      {active?.type === "app" && (
+        <InstalledApp key={`${workspaceId}:${projectId}:${keyOf(active)}:${active.installation_revision}`} module={active}
           workspaceId={workspaceId} projectId={projectId} />
       )}
       {active?.type === "note-board" && (

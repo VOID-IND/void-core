@@ -34,6 +34,10 @@ const DashboardHome = dynamic(() => import("@/app/(dashboard)/dashboard/page"), 
 const AiUsagePage = dynamic(() => import("@/app/(dashboard)/dashboard/ai-usage/page"), { loading: Loading });
 const AiPage = dynamic(() => import("@/app/(dashboard)/dashboard/ai/page"), { loading: Loading });
 const AppsPage = dynamic(() => import("@/app/(dashboard)/dashboard/apps/page"), { loading: Loading });
+const DevSessionPage = dynamic(
+  () => import("@/app/(dashboard)/dashboard/apps/dev/[sessionId]/page"),
+  { loading: Loading },
+);
 const HostedAppPage = dynamic(
   () => import("@/app/(dashboard)/dashboard/apps/[installationId]/[moduleId]/page"),
   { loading: Loading },
@@ -83,6 +87,7 @@ export const TabRouteView = React.memo(function TabRouteView({
   else if (path === "/dashboard/ai-usage") node = <AiUsagePage />;
   else if (path === "/dashboard/ai") node = <AiPage />;
   else if (path === "/dashboard/apps") node = <AppsPage />;
+  else if (path.startsWith("/dashboard/apps/dev/")) node = <DevSessionPage />;
   else if (path.startsWith("/dashboard/apps/")) node = <HostedAppPage />;
   else if (path === "/dashboard/calendar") node = <CalendarPage />;
   else if (path === "/dashboard/chat") node = <ChatPage />;

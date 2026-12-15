@@ -73,6 +73,7 @@ function resolveRouteMeta(
 ): { title: string; iconKey: string } {
   const path = href.split("?")[0].split("#")[0];
 
+  if (path.startsWith("/dashboard/apps/dev/")) return { title: "Live app", iconKey: "apps" };
   if (path.startsWith("/dashboard/apps/")) {
     const parts = path.split("/").filter(Boolean);
     const installationId = parts[2];

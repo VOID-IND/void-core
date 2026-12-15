@@ -62,3 +62,5 @@
 ## VOID Lattice · local preview · 2026-12-14
 
 [Architecture, demo and release gates](../architecture/LATTICE.md). Local through 0033_lattice_notify. Four-process PostgreSQL invalidation, 12-user load, automated accessibility checks, keyboard list navigation, 10,100-element tests, Snippets and Repository project links verified. Resource grants, paged neighborhoods, typed drag wiring, one-step undo, private views, Canvas references, Core MCP and opt-in Intelligence citations are implemented. See the report for remaining rollout gates.
+| **APP-RUNTIME-001** | Code apps (`runtime: sandbox`) built with `@void-platform/sdk` | `docs/decisions/0030-code-apps-and-dev-sessions.md` | `Verified` | `registry_app_artifacts`, `extension_records` | `/v1/extension-host/workspaces/{ws}/modules/{i}/{m}/app[/package\|/collections/{c}/records]` | Platform |
+| **APP-RUNTIME-002** | Creator-only live dev sessions (`void dev --live`) | `docs/decisions/0030-code-apps-and-dev-sessions.md` | `Verified` | `app_dev_sessions`, `app_dev_records` | `/v1/dev-sessions[...]` | Platform |

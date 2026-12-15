@@ -64,10 +64,14 @@ class HostedModule(RegistryRequest):
     module_id: Slug
     title: Title
     lanes: list[BoardLane]
-    type: Literal["note-board", "whiteboard", "sandbox-worker"]
+    type: Literal["note-board", "whiteboard", "sandbox-worker", "app"]
     installation_revision: int
     lattice_enabled: bool = False
     can_write: bool
+    # Set for code apps (`type: "app"`): the frame verifies the package against this digest before running it.
+    app_id: str | None = None
+    app_version: str | None = None
+    artifact_digest: str | None = None
 
 
 class SandboxSource(RegistryRequest):
@@ -130,3 +134,8 @@ class Whiteboard(RegistryRequest):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     appState: BoardViewport | None = None
     elements: Annotated[list[WhiteboardElement], Field(max_length=200)]
+
+
+class AppRuntimeModule(RegistryRequest):
+    """Marker descriptor for a module rendered by a code app's own bundle."""
+    type: Literal["app"] = "app"

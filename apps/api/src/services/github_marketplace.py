@@ -16,7 +16,7 @@ import jwt
 
 from src.core.config import settings
 from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, parse_extension_manifest
-from src.services.app_artifact import MAX_EXPANDED_BYTES, MAX_MEMBER_BYTES
+from src.services.app_artifact import expanded_limit, member_limit
 
 GITHUB_API = "https://api.github.com"
 TREE_LIMIT = 2 * 1024 * 1024
@@ -222,7 +222,8 @@ class GitHubSourceVerifier:
         return _object_sha(entry.get("sha")), size
 
     async def _blob(self, client: httpx.AsyncClient, repository: str, sha: str, size: int) -> bytes:
-        blob = await self._read(client, f"/repos/{repository}/git/blobs/{sha}")
+        # Base64 with line breaks grows content by about 1.36x; allow room for the JSON envelope. Code bundles can be several MiB.
+        blob = await self._read(client, f"/repos/{repository}/git/blobs/{sha}", max(BLOB_LIMIT, size * 3 // 2 + 64 * 1024))
         content = blob.get("content")
         if blob.get("sha") != sha or blob.get("encoding") != "base64" or not isinstance(content, str):
             raise GitHubUnavailable("GitHub did not return a valid source blob.")
@@ -244,7 +245,7 @@ class GitHubSourceVerifier:
         with ZipFile(BytesIO(package)) as artifact:
             for member in artifact.namelist():
                 path = "void.manifest.json" if member == "manifest.json" else member
-                sha, size = self._member(entries, path, MAX_MEMBER_BYTES)
+                sha, size = self._member(entries, path, member_limit(path))
                 if size != artifact.getinfo(member).file_size:
                     raise ValueError(f"Package member {member} differs from the submitted commit.")
                 if sha not in checked:
@@ -269,10 +270,9 @@ class GitHubSourceVerifier:
                 if manifest.id != app_key:
                     raise ValueError("GitHub manifest app ID does not match the repository link.")
 
-                paths = sorted({module.entry for module in manifest.modules}
-                               | {collection.schemaPath for collection in manifest.storage.collections})
-                members = {path: self._member(entries, path, MAX_MEMBER_BYTES) for path in paths}
-                if size + sum(entry_size for _, entry_size in members.values()) > MAX_EXPANDED_BYTES:
+                paths = sorted(manifest.package_paths())
+                members = {path: self._member(entries, path, member_limit(path)) for path in paths}
+                if size + sum(entry_size for _, entry_size in members.values()) > expanded_limit(manifest):
                     raise ValueError("Source exceeds the expanded package size limit.")
                 for path, (blob_sha, blob_size) in members.items():
                     files[path] = await self._blob(client, repository, blob_sha, blob_size)

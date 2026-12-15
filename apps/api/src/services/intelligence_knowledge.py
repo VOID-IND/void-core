@@ -133,7 +133,7 @@ class IntelligenceKnowledge:
                     raise HTTPException(404, "Knowledge provider unavailable.")
                 board = await DeclarativeHost(db).resolve(
                     actor, pin.workspace_id, installation, provider.retrieval.moduleId, pin.project_id,
-                    revision=pin.installation_revision,
+                    revision=pin.installation_revision, collection=provider.collection,
                 )
                 if board.collection != provider.collection:
                     raise HTTPException(404, "Knowledge provider unavailable.")
