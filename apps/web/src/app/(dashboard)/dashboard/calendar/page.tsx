@@ -390,8 +390,8 @@ export default function CalendarPage() {
       )}
 
       {/* Month Navigation */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="secondary"
@@ -402,7 +402,7 @@ export default function CalendarPage() {
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </Button>
-          <span className="text-sm font-medium text-text-primary min-w-[140px] text-center">
+          <span className="text-sm font-medium text-text-primary min-w-[110px] sm:min-w-[140px] text-center">
             {monthLabel}
           </span>
           <Button

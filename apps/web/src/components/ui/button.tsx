@@ -11,9 +11,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "primary", size = "md", children, ...props }, ref) => {
     return (
       <button
-        ref={ref}
+        data-void-control="button" ref={ref}
         className={cn(
-          "inline-flex items-center justify-center font-medium rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong disabled:opacity-50 disabled:pointer-events-none select-none",
+          "inline-flex items-center justify-center font-medium rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong disabled:opacity-50 disabled:pointer-events-none select-none",
           // Variant styling matching docs/design/COMPONENT_STANDARDS.md
           variant === "primary" &&
             "bg-text-primary text-canvas hover:opacity-90 shadow-specular-top",

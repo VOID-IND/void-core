@@ -47,7 +47,7 @@ export function DocsFrame({ mode, current, children, toc }: { mode: Mode; curren
 
 export function DocsLanding() {
   return <div className="vp-bound vp-doc-home">
-    <p className="vp-overline">{docsVersion}</p><h1>VOID documentation.</h1>
+    <p className="vp-overline">{docsVersion}</p><h1>Documentation</h1>
     <p className="vp-lede">Learn the workspace, build an application, or give an agent the contracts it needs to work with VOID.</p>
     <DocsSearch entries={index} />
     <div className="vp-doc-choices">
@@ -55,7 +55,7 @@ export function DocsLanding() {
       <article><h2>Agent Docs</h2><p>{entry.agents.summary}</p><SiteLink href="/docs/agents">Get agent context</SiteLink></article>
     </div>
     <div className="vp-quick-links"><h2>Start with a task</h2>
-      {["quickstart", "marketplace", "vdk", "mcp"].map(slug => {
+      {["quickstart", "tabs", "lattice", "marketplace", "vdk", "mcp"].map(slug => {
         const item = articles.find(article => article.mode === "human" && article.slug === slug)!;
         return <SiteLink key={slug} href={hrefFor(item)}>{item.title}</SiteLink>;
       })}

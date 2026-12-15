@@ -73,7 +73,7 @@ export default function SharedBriefPage() {
   }, [token]);
 
   return (
-    <div className="min-h-screen bg-canvas text-text-primary font-sans">
+    <div className="shared-reader min-h-screen bg-canvas text-text-primary font-sans">
       <header className="sticky top-0 h-12 border-b border-border-subtle bg-surface-primary/95 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between z-40">
         <Link
           href="/"

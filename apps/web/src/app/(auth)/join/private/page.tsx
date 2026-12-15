@@ -79,10 +79,10 @@ function PrivateActivationForm() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-xs font-medium text-text-secondary block mb-1.5">
+            <label htmlFor="account-name" className="text-xs font-medium text-text-secondary block mb-1.5">
               Confirm or update display name
             </label>
-            <Input
+            <Input id="account-name" name="name" autoComplete="name"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -91,10 +91,10 @@ function PrivateActivationForm() {
           </div>
 
           <div>
-            <label className="text-xs font-medium text-text-secondary block mb-1.5">
+            <label htmlFor="account-new-password" className="text-xs font-medium text-text-secondary block mb-1.5">
               Set your private password
             </label>
-            <Input
+            <Input id="account-new-password" name="new-password" autoComplete="new-password"
               type="password"
               required
               minLength={8}

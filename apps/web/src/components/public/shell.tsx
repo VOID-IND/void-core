@@ -2,10 +2,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import "./public.css";
+import "./studio.css";
 import { PublicAuthNavigation } from "./public-auth-navigation";
 
 const links = [
-  { href: "/#platform", label: "Platform" },
+  { href: "/features", label: "Features" },
   { href: "/marketplace", label: "Marketplace" },
   { href: "/developers", label: "Developers" },
   { href: "/docs", label: "Docs" },
@@ -39,8 +40,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
       <div className="vp-bound vp-footer-inner">
         <div><Brand /><p>Workspace software by VOID-IND.</p></div>
         <div className="vp-footer-nav">
-          <nav aria-label="Platform"><h2>Platform</h2><Link href="/#platform">Overview</Link><Link href="/marketplace">Marketplace</Link><Link href="/about">About VOID</Link></nav>
-          <nav aria-label="Developer resources"><h2>Build</h2><Link href="/developers">Developers</Link><Link href="/docs/human/vdk">VDK guide</Link><a href="https://github.com/VOID-IND">GitHub ↗</a></nav>
+          <nav aria-label="Platform"><h2>Platform</h2><Link href="/#platform">Overview</Link><Link href="/marketplace">Marketplace</Link><Link href="/about">About VOID</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link></nav>
+          <nav aria-label="Developer resources"><h2>Build</h2><Link href="/developers">Developers</Link><Link href="/docs/human/vdk">SDK guide</Link><a href="https://github.com/VOID-IND">GitHub ↗</a></nav>
           <nav aria-label="Documentation"><h2>Read</h2><Link href="/docs">Human Docs</Link><Link href="/docs/agents">Agent Docs</Link><Link href="/llms.txt">Machine-readable index</Link><Link id="changelog" href="/docs/human/changelog">Platform updates</Link></nav>
         </div>
       </div>

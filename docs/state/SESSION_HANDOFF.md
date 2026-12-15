@@ -1,4 +1,10 @@
 # SESSION HANDOFF PROTOCOL — VOID
+
+## Web design preview · 2026-12-16
+- Local only. See `apps/web/src/components/public/studio.css`, `src/app/(auth)/account.css`, `src/app/(dashboard)/workspace.css` and the shared public content module. The terms and privacy pages adapt the existing footer text. Review the disclosures before publishing.
+- Production-mode web build generated 92 pages. Public smoke verified 23 Markdown articles and the SDK bridge check passed. The new `apps/web/tests/workspace-design.mjs` exercises local sample interactions at 1440, 390 and 320 px. Set VOID_WEB_URL to the loopback server and VOID_PLAYWRIGHT_MODULE to a local playwright-core entry if necessary.
+- Chrome layout checks used fixture data across 16 dashboard destinations at three widths. A separate disposable PostgreSQL demo verified real sign-in, an unsaved project draft across tab changes, Market search and a populated Lattice canvas. Run `VOID_CANVAS_WEB_PORT=3000 VOID_LATTICE_DEMO=1 bash examples/orbit-canvas/dev.sh` to recreate it. Full external OAuth, production integrations and physical-device testing remain outside this preview.
+
 ## Code apps and live dev sessions · 2026-12-15
 - **Verification:**
   - API: 168 tests pass, and `alembic check` reports no drift at `0034_app_dev_sessions`.

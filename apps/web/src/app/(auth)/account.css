@@ -1,0 +1,262 @@
+.account-scene {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: clamp(18px, 4vw, 70px);
+  background:
+    radial-gradient(ellipse at 25% -10%, #303136, transparent 66%), #0d0d10;
+}
+.account-frame {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  width: min(100%, 1050px);
+  padding: 8px;
+  border-radius: 32px;
+  border: 1px solid #ffffff1f;
+  background: linear-gradient(120deg, #1f2024, #111114 57%);
+  box-shadow:
+    0 32px 94px #0008,
+    inset 0 1px #ffffff14;
+}
+.account-content {
+  align-self: center;
+  min-width: 0;
+  padding: 50px clamp(30px, 5vw, 74px);
+}
+.account-content > .min-h-screen {
+  min-height: 0;
+  background: none;
+  padding: 0;
+}
+.account-content .shadow-elevation-modal {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+}
+.account-content .mb-8.items-center {
+  align-items: flex-start;
+  text-align: left;
+  margin-bottom: 26px;
+}
+.account-content .mb-8 > a {
+  margin-bottom: 36px;
+}
+.account-content h1 {
+  font-size: clamp(25px, 2.35vw, 33px);
+  line-height: 1.16;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.account-content h1 + p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin-top: 9px;
+}
+.account-content .text-text-muted,
+.account-scene nav {
+  color: #ababaf;
+}
+.account-content .text-text-secondary {
+  color: #cdccd2;
+}
+.account-content .relative.my-5 span.bg-surface-primary {
+  background: #19191d;
+}
+.account-content input:not([type="checkbox"]),
+.account-content a:has(svg).justify-center,
+.account-content button[type="submit"] {
+  height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.account-content input:not([type="checkbox"]) {
+  background: #0c0c0f99;
+  border-color: #ffffff20;
+  box-shadow: inset 0 1px 3px #0002;
+}
+.account-content input:focus-visible,
+.account-scene :is(button, a):focus-visible {
+  outline: 2px solid #ededf2;
+  outline-offset: 2px;
+}
+.account-content button[type="submit"] {
+  background: linear-gradient(#fff, #ced0d7);
+  box-shadow: 0 4px 15px #0003;
+  color: #101012;
+  margin-top: 22px;
+  transition:
+    transform 0.2s,
+    opacity 0.16s;
+}
+.account-content button[type="submit"]:enabled:hover {
+  transform: translateY(-2px);
+}
+.account-content button[type="submit"]:active {
+  transform: scale(0.98);
+}
+.account-scene nav {
+  display: flex;
+  gap: 26px;
+  font-size: 12px;
+}
+.account-scene nav a:hover {
+  color: white;
+}
+.orrery {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: 25px;
+  min-height: 610px;
+  background:
+    radial-gradient(ellipse at 50% 36%, #22242c, transparent 46%), #09090c;
+  box-shadow: inset 0 0 0 1px #ffffff0d;
+}
+.star-field,
+.star-field::before,
+.star-field::after {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background: radial-gradient(#fff8 0.65px, transparent 1.1px) 0 0 / 95px 113px;
+  transform: rotate(21deg);
+}
+.star-field::before {
+  background-size: 147px 103px;
+  opacity: 0.57;
+}
+.star-field::after {
+  background-size: 79px 52px;
+  opacity: 0.24;
+}
+.meridian {
+  position: absolute;
+  inset: 12% 50%;
+  width: 1px;
+  background: linear-gradient(transparent, #ffffff56, transparent);
+}
+.meridian span {
+  position: absolute;
+  inset: 6% -3px auto;
+  height: 7px;
+  background: #eee;
+  border-radius: 50%;
+  box-shadow: 0 0 9px #fff6;
+}
+.meridian span:nth-child(2) {
+  top: 80%;
+  transform: scale(0.65);
+}
+.meridian span:nth-child(3) {
+  top: 86%;
+  transform: scale(0.4);
+}
+.planet,
+.moon,
+.satellite {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 69% 92%,
+    #07070a 30%,
+    #161923 55%,
+    #6c768d 75%,
+    #edf5ff 91%,
+    #fff
+  );
+  box-shadow:
+    inset 1px 2px 3px #eef4ffad,
+    0 -8px 56px #b9d0ff14;
+}
+.planet {
+  width: 40%;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: eclipse 4.5s ease-out both;
+}
+.moon {
+  width: 10%;
+  left: 73%;
+  top: 21%;
+}
+.satellite {
+  width: 5%;
+  left: 21%;
+  top: 67%;
+}
+.orbit-line {
+  position: absolute;
+  inset: 38% 2% 46%;
+  border-radius: 50%;
+  border: 1px solid #ffffff7a;
+  transform: rotate(-28deg);
+  mask-image:
+    linear-gradient(black, black) border-box,
+    radial-gradient(ellipse 18% 62% at 50% 0%, black 88%, transparent);
+  mask-composite: subtract;
+}
+.orbit-signature {
+  position: absolute;
+  bottom: 8%;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+  letter-spacing: 0.19em;
+  font-size: 12px;
+}
+.orbit-signature i {
+  width: 14px;
+  height: 14px;
+  border: 4px solid;
+  border-radius: 3px;
+}
+@keyframes eclipse {
+  from {
+    transform: translate(-50%, -42%) scale(0.92);
+  }
+}
+@media (max-width: 820px) {
+  .account-frame {
+    display: block;
+    max-width: 500px;
+    border-radius: 26px;
+  }
+  .account-content {
+    padding: 28px clamp(12px, 5vw, 40px);
+  }
+  .account-content input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
+  .orrery {
+    display: none;
+  }
+  .account-content .mb-8 > a {
+    margin-bottom: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-scene * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.account-content #account-slug {
+  min-width: 0;
+  border-radius: 0 12px 12px 0;
+}
+.account-content span:has(+ #account-slug) {
+  height: 44px;
+  border-radius: 12px 0 0 12px;
+}
+.account-content .mb-8 > a span {
+  text-transform: uppercase;
+}

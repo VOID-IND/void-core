@@ -91,10 +91,10 @@ export default function LoginPage() {
             </span>
           </Link>
           <h1 className="text-xl font-medium tracking-tight text-text-primary">
-            Sign in to your account
+            Welcome back
           </h1>
           <p className="text-xs text-text-muted mt-1">
-            Access your unified workspace and active projects
+            Sign in to your VOID workspace.
           </p>
         </div>
 
@@ -140,10 +140,10 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-email" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Email address
               </label>
-              <Input
+              <Input id="account-email" name="email" autoComplete="email" spellCheck={false}
                 type="email"
                 required
                 value={email}
@@ -154,11 +154,11 @@ export default function LoginPage() {
 
             <div>
               <div className="flex justify-between items-center mb-1.5">
-                <label className="text-xs font-medium text-text-secondary">
+                <label htmlFor="account-current-password" className="text-xs font-medium text-text-secondary">
                   Password
                 </label>
               </div>
-              <Input
+              <Input id="account-current-password" name="current-password" autoComplete="current-password"
                 type="password"
                 required
                 value={password}

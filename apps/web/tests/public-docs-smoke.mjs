@@ -4,7 +4,7 @@ const base = new URL(process.env.VOID_WEB_URL ?? "http://127.0.0.1:3137");
 assert(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), "Use a local website build.");
 const get = (path) => fetch(new URL(path, base));
 
-for (const path of ["/", "/about", "/developers", "/marketplace", "/docs", "/docs/human", "/docs/agents", "/login", "/register"]) {
+for (const path of ["/", "/features", "/terms", "/privacy", "/docs/human/tabs", "/docs/human/planning", "/about", "/developers", "/marketplace", "/docs", "/docs/human", "/docs/agents", "/login", "/register"]) {
   const response = await get(path);
   assert.equal(response.status, 200, path);
   assert.match(response.headers.get("content-type"), /text\/html/);
@@ -23,6 +23,10 @@ const publicDocuments = await Promise.all(rawPaths.map(async path => {
 const full = await (await get("/llms-full.txt")).text();
 const agent = await (await get("/docs/agents/context.md")).text();
 const pack = await (await get("/docs/agents/context.md?pack=builder")).text();
+assert.match(full, /# Dashboard tabs/);
+assert.match(full, /lattice_manage_view/);
+assert.match(full, /npm create void-app@latest/);
+assert.doesNotMatch(full, /with the VDK|in the local preview/);
 assert.match(pack, /# Build an application/);
 assert.doesNotMatch(pack, /# Prepare a marketplace submission/);
 assert.equal((await get("/docs/agents/context.md?pack=unknown")).status, 404);

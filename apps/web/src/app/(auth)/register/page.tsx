@@ -170,23 +170,23 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-name" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Display name
               </label>
-              <Input
+              <Input id="account-name" name="name" autoComplete="name"
                 type="text"
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Riju Raj"
+                placeholder="Alex Morgan"
               />
             </div>
 
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-email" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Email address
               </label>
-              <Input
+              <Input id="account-email" name="email" autoComplete="email" spellCheck={false}
                 type="email"
                 required
                 value={email}
@@ -196,10 +196,10 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-new-password" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Password
               </label>
-              <Input
+              <Input id="account-new-password" name="new-password" autoComplete="new-password"
                 type="password"
                 required
                 minLength={8}
@@ -210,10 +210,10 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-confirm-password" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Confirm password
               </label>
-              <Input
+              <Input id="account-confirm-password" name="confirm-password" autoComplete="new-password"
                 type="password"
                 required
                 minLength={8}

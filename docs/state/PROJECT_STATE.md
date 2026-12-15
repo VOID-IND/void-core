@@ -1,4 +1,8 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
+
+## Responsive web redesign · local · 2026-12-16
+The web client uses a new public shell, original artwork, interactive workspace and relationship examples, a searchable feature directory and dedicated privacy and terms pages. The account route group shares a two-panel layout. Dashboard tabs retain mounted content, and desktop users can collapse the sidebar to a shortcut rail. The public documentation is aligned with platform API 1.1.0, SDK 0.1.0, dashboard tabs and Lattice MCP. This change adds no database migrations, credentials or runtime dependencies.
+
 ## Code apps, public SDK and live dev sessions · 2026-12-15
 - **Runtime:** manifest v1 accepts `runtime.type: "sandbox"` for apps built with the public SDK (`VOID-IND/void-sdk`). The platform API is now `1.1.0`.
   - Limits: 5 MiB of JS, 1 MiB of CSS and a 4 MiB compressed package. Code app packages are deflated.

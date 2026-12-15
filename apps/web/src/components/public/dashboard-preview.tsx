@@ -214,6 +214,9 @@ export function DashboardPreview() {
           ))}
         </div>
         <div className="vp-screen">
+          <div className="sample-tabs" role="group" aria-label="Demo views">
+            {views.map(({short, icon: Icon}, i) => <button type="button" key={short} aria-pressed={view === i} onClick={() => go(i)}><Icon size={14} aria-hidden/>{short}</button>)}
+          </div>
           <div className="vp-screen-title">
             <h2>{views[view]?.name ?? "Market"}</h2>
             {view < 2 && (

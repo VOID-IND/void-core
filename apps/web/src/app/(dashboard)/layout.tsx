@@ -1,5 +1,6 @@
 "use client";
 
+import "./workspace.css";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -390,10 +391,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   };
 
   const navItemClass = (href: string) => {
-    const active = href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
-    return `flex items-center gap-2.5 px-2 py-1.5 rounded-[6px] transition-colors ${
+    const active = href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(href + "/");
+    return `workspace-item flex items-center gap-2.5 px-2 py-1.5 rounded-[6px] transition-colors ${
       active
-        ? "bg-surface-secondary text-text-primary font-medium"
+        ? "workspace-current bg-surface-secondary text-text-primary font-medium"
         : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
     }`;
   };
@@ -406,23 +407,23 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     pathname === "/dashboard/lattice";
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
+    <div className="workspace-shell h-[100dvh] overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
       {/* Top Application Bar */}
       <header className="sticky top-0 h-12 border-b border-border-subtle bg-surface-primary/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 z-50 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
             className="p-1.5 rounded-[4px] text-text-muted hover:text-text-primary hover:bg-surface-secondary transition-colors shrink-0"
-            aria-label="Toggle sidebar"
+            aria-label="Toggle sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar"
           >
             {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
           </button>
 
-          <Link href="/" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary hover:opacity-80 transition-opacity shrink-0">
+          <Link href="/" aria-label="VOID homepage" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary hover:opacity-80 transition-opacity shrink-0">
             <div className="w-4 h-4 rounded-[2px] bg-text-primary flex items-center justify-center">
               <div className="w-1.5 h-1.5 bg-canvas rounded-[0.5px]" />
             </div>
-            <span>void</span>
+            <span className="hidden sm:inline">VOID</span>
           </Link>
           {marketEnabled && activeWorkspace && (
             <Link href="/dashboard/market" aria-current={pathname.startsWith("/dashboard/market") ? "page" : undefined}
@@ -451,7 +452,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </button>
 
             {switcherOpen && (
-              <div className="absolute left-0 mt-1.5 w-72 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-1.5 z-50">
+              <div className="workspace-popover absolute left-0 mt-1.5 w-72 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-1.5 z-50">
                 <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-text-muted">
                   Workspaces
                 </div>
@@ -501,7 +502,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         >
           <div className="flex items-center gap-2">
             <Search className="w-3.5 h-3.5" />
-            <span>Search workspace...</span>
+            <span>Search workspace…</span>
           </div>
           <span className="font-mono text-[10px] bg-surface-primary px-1.5 py-0.5 rounded border border-border-subtle">
             ⌘K
@@ -509,7 +510,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </button>
 
         {/* User / Notifications */}
-        <div className="flex items-center gap-2 sm:gap-3 relative">
+        <div className="workspace-actions flex items-center gap-2 sm:gap-3 relative">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
@@ -535,7 +536,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-1.5 w-80 sm:w-96 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-2 z-50">
+              <div className="workspace-popover absolute right-0 mt-1.5 w-80 sm:w-96 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-2 z-50">
                 <div className="px-3 pb-2 border-b border-border-subtle space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
@@ -676,7 +677,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Workspace Tri-Pane Body */}
-      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+      <div className="workspace-body flex flex-1 min-h-0 overflow-hidden relative">
         {sidebarOpen && (
           <div
             className="fixed inset-0 top-12 z-40 bg-black/60 backdrop-blur-[2px] md:hidden"
@@ -684,7 +685,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           />
         )}
         <aside
-          aria-hidden={!sidebarOpen}
+          id="workspace-sidebar" inert={!sidebarOpen} aria-hidden={!sidebarOpen}
           onClickCapture={(e) => {
             if (!(e.metaKey || e.ctrlKey)) return;
             const anchor = (e.target as HTMLElement).closest("a");
@@ -892,6 +893,28 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
+        {!sidebarOpen && !isFullBleed && (
+          <nav aria-label="Workspace shortcuts" className="compact-rail">
+            {([
+              ["/dashboard", "Today & Command", Layers],
+              ["/dashboard/tasks", "Tasks & Issues", CheckSquare],
+              ["/dashboard/calendar", "Calendar & Deadlines", Calendar],
+              ["/dashboard/ai", "Void Agent", Bot],
+              ["/dashboard/lattice", "Lattice", Network],
+              ["/dashboard/projects", "Projects", FolderKanban],
+              ["/dashboard/researches", "Researches", BookOpen],
+              ["/dashboard/chat", "Chat", MessageSquare],
+            ] as const).map(([href, label, Icon]) => <Link key={href} href={href}
+              title={label} aria-label={label} aria-current={pathname === href ? "page" : undefined}
+              onClick={event => {
+                if (event.ctrlKey || event.metaKey) {event.preventDefault(); openTab(href, label);}
+              }}
+              onAuxClick={event => {
+                if (event.button === 1) {event.preventDefault(); openTab(href, label);}
+              }}
+              className={navItemClass(href)}><Icon aria-hidden size={17}/></Link>)}
+          </nav>
+        )}
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-canvas">
           <DashboardTabBar />
           <DashboardTabPanels />
@@ -907,7 +930,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* First-Time Desktop Notification Permission Prompt */}
       {showNotifPrompt && (
-        <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-[10px] border border-border-strong bg-surface-elevated p-4 shadow-2xl space-y-3">
+        <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-[18px] border border-border-strong bg-surface-elevated p-4 shadow-2xl space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium text-text-primary">
               <Bell className="w-4 h-4 text-text-secondary flex-shrink-0" />

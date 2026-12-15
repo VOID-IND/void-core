@@ -74,3 +74,12 @@
 .animate-chat-pop {
   animation: chatPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Controls used across the workspace and shared document reader. */
+[data-void-control="button"] {transition:transform 165ms cubic-bezier(.2,.7,.3,1.6),background-color 155ms,border-color 155ms,opacity 155ms}
+[data-void-control="button"]:enabled:active {transform:scale(.965)}
+[data-void-control="input"]:focus-visible {border-color:#909095}
+.shared-reader {background:radial-gradient(ellipse at 50% 0,#1a1a1e,transparent 60%),#080809}
+.shared-reader > header {background:#101013bf;backdrop-filter:blur(18px);border-color:#ffffff18}
+.shared-reader > main > .max-w-md {border-radius:22px;box-shadow:inset 0 1px #ffffff0d,0 20px 50px #0005}
+@media(prefers-reduced-motion:reduce){[data-void-control]{transition:none!important;transform:none!important}}

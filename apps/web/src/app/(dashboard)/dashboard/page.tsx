@@ -227,17 +227,15 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="command-home space-y-6">
       {/* Top Welcome & Quick Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-border-subtle">
         <div>
+          <p className="workspace-kicker">{activeWorkspace.name}</p>
           <h1 className="text-2xl font-medium tracking-tight text-text-primary">
             Today&apos;s Command Center
           </h1>
-          <p className="text-xs text-text-muted mt-1 font-mono">
-            {activeWorkspace.name} · {tasks.length} tasks · {upcomingDeadlines.length} deadlines ·{" "}
-            {projects.length} projects · {competitions.length} competitions
-          </p>
+
         </div>
         {["owner", "co_owner", "admin"].includes(activeWorkspace.my_role || "") && (
           <div className="flex items-center gap-2">
@@ -256,6 +254,19 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+      <nav className="command-stats" aria-label="Workspace overview">
+        {([
+          ["Tasks", tasks.length, "tasks", CheckCircle2],
+          ["Upcoming deadlines", upcomingDeadlines.length, "calendar", CalendarClock],
+          ["Projects", projects.length, "projects", FolderKanban],
+          ["Competitions", competitions.length, "competitions", Trophy],
+        ] as const).map(([name, count, route, Icon]) => (
+          <Link key={route} href={"/dashboard/" + route}>
+            <Icon aria-hidden size={16}/><span>{name}</span><strong>{count}</strong>
+          </Link>
+        ))}
+      </nav>
+
 
       {actionError && (
         <div className="p-3 rounded-[8px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">

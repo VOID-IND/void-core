@@ -427,7 +427,7 @@ export function DashboardTabBar() {
 
   return (
     <div
-      className="h-9 shrink-0 border-b border-border-subtle bg-surface-primary flex items-center select-none z-20"
+      className="workspace-tabs h-9 shrink-0 border-b border-border-subtle bg-surface-primary flex items-center select-none z-20"
       aria-label="Open workspace tabs"
     >
       {/* Scrollable single-row tab strip */}
@@ -444,18 +444,13 @@ export function DashboardTabBar() {
               ref={(node) => {
                 tabRefs.current[tab.id] = node;
               }}
-              className={`group relative flex items-center min-w-[116px] max-w-[184px] sm:min-w-[132px] sm:max-w-[210px] shrink-0 border-r border-border-subtle transition-colors duration-150 ${
+              data-selected={isActive}
+              className={`workspace-tab group relative flex items-center min-w-[116px] max-w-[184px] sm:min-w-[132px] sm:max-w-[210px] shrink-0 border-r border-border-subtle transition-colors duration-150 ${
                 isActive
                   ? "bg-canvas text-text-primary"
                   : "bg-surface-primary text-text-secondary hover:bg-surface-secondary hover:text-text-primary"
               }`}
             >
-              {isActive && (
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 bottom-0 border-b-2 border-text-primary"
-                />
-              )}
               <button
                 type="button"
                 role="tab"
@@ -581,6 +576,7 @@ export function DashboardTabPanels() {
             <div
               key={tab.id}
               role="tabpanel"
+              data-view={fullBleed ? "canvas" : "page"}
               aria-hidden={!isActive}
               className={
                 !isActive

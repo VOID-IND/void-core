@@ -21,9 +21,9 @@ const stages = {
     ],
     [
       FileCode,
-      "VDK",
+      "SDK",
       "Declare capabilities",
-      "Package the manifest, module definitions and storage schemas with the VDK.",
+      "Run void validate and void pack to check the manifest and package the declared files.",
     ],
     [
       ShieldCheck,

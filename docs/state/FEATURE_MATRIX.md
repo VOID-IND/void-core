@@ -14,6 +14,7 @@
 
 | Req ID | Domain | Specification File | Status | DB Tables | API Routes | Target Phase |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **DESIGN-WEB-02** | Responsive public site, accounts and dashboard | `docs/architecture/PUBLIC_WEBSITE_ARCHITECTURE.md` | `Implemented` | None added | Existing APIs | Local preview |
 | **AUTH-001** | Standard Auth (OAuth/Email) | `docs/security/AUTHENTICATION.md` | `Implemented` | `users`, `auth_identities` | `/v1/auth/login`, `/register` | Phase 0/1 |
 | **AUTH-002** | Workspace-Scoped Private Identities | `docs/security/AUTHENTICATION.md` | `Implemented` | `private_member_credentials` | `/v1/auth/private/activate` | Phase 0/1 |
 | **PERM-001** | Capability-Based Access (CapBAC) | `docs/security/AUTHORIZATION.md` | `Implemented` | `resource_access_grants` | FastAPI Dependency | Phase 0/1 |

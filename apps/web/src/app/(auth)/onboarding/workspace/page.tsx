@@ -83,10 +83,10 @@ export default function OnboardingWorkspacePage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-workspace" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Workspace name
               </label>
-              <Input
+              <Input id="account-workspace" name="workspace" autoComplete="organization"
                 type="text"
                 required
                 minLength={2}
@@ -97,14 +97,14 @@ export default function OnboardingWorkspacePage() {
             </div>
 
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-slug" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Workspace URL slug
               </label>
               <div className="flex items-center">
                 <span className="h-8 px-2.5 flex items-center rounded-l-[6px] border border-r-0 border-border-primary bg-surface-secondary text-xs font-mono text-text-muted">
                   void.app/w/
                 </span>
-                <Input
+                <Input id="account-slug" name="slug" autoComplete="off" spellCheck={false}
                   type="text"
                   required
                   minLength={2}
@@ -120,10 +120,10 @@ export default function OnboardingWorkspacePage() {
             </div>
 
             <div>
-              <label className="text-xs font-medium text-text-secondary block mb-1.5">
+              <label htmlFor="account-description" className="text-xs font-medium text-text-secondary block mb-1.5">
                 Description <span className="text-text-muted font-normal">(optional)</span>
               </label>
-              <Input
+              <Input id="account-description" name="description" autoComplete="off"
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
