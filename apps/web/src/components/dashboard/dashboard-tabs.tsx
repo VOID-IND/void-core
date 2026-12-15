@@ -489,20 +489,19 @@ export function DashboardTabBar() {
             </div>
           );
         })}
-      </div>
-
-      {/* Pinned New Tab & Recently Closed controls */}
-      <div className="shrink-0 h-full flex items-center gap-0.5 px-1.5 border-l border-border-subtle bg-surface-primary">
         <button
           type="button"
           onClick={() => openTab("/dashboard")}
           aria-label="New tab"
           title="New tab"
-          className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+          className="shrink-0 self-center mx-1.5 p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden />
         </button>
+      </div>
 
+      {/* Pinned Recently Closed control */}
+      <div className="shrink-0 h-full flex items-center px-1.5 border-l border-border-subtle bg-surface-primary">
         <div className="relative" ref={historyRef}>
           <button
             type="button"
