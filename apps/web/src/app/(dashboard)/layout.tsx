@@ -3,7 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DashboardTabBar, DashboardTabsProvider, useDashboardTabs } from "@/components/dashboard/dashboard-tabs";
+import {
+  DashboardTabBar,
+  DashboardTabPanels,
+  DashboardTabsProvider,
+  useDashboardTabs,
+} from "@/components/dashboard/dashboard-tabs";
 import { centralMarketplaceEnabled, developerPortalEnabled, extensionHostEnabled, marketEnabled, moduleHref, useHostedModules } from "@/components/extensions/extension-client";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -889,15 +894,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-canvas">
           <DashboardTabBar />
-          {isFullBleed ? (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {children}
-            </div>
-          ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
-              <div className="max-w-5xl mx-auto">{children}</div>
-            </div>
-          )}
+          <DashboardTabPanels />
         </main>
       </div>
 

@@ -35,6 +35,7 @@ import {
 import type { HostedModule } from "@void-platform/vdk";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { useHostedModules } from "@/components/extensions/extension-client";
+import { isFullBleedRoute, TabRouteView } from "@/components/dashboard/tab-route-view";
 
 export interface DashboardTab {
   id: string;
@@ -46,6 +47,7 @@ export interface DashboardTab {
 interface TabContextValue {
   tabs: DashboardTab[];
   activeTabId: string;
+  mountedIds: string[];
   closedTabs: DashboardTab[];
   openTab: (href?: string, title?: string) => void;
   activateTab: (id: string) => void;
@@ -173,9 +175,14 @@ export function DashboardTabsProvider({
     return [{ id: "tab-initial", href: currentHref, title: meta.title, iconKey: meta.iconKey }];
   });
   const [activeTabId, setActiveTabId] = useState<string>("tab-initial");
+  const [mountedIds, setMountedIds] = useState<string[]>(["tab-initial"]);
   const [closedTabs, setClosedTabs] = useState<DashboardTab[]>([]);
   const hydratedKeyRef = useRef<string>("");
   const skipNextRouteSyncRef = useRef(false);
+
+  const ensureMounted = useCallback((id: string) => {
+    setMountedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
 
   // Hydrate tabs from sessionStorage per workspace
   useEffect(() => {
@@ -198,6 +205,7 @@ export function DashboardTabsProvider({
           );
           setTabs(synced);
           setActiveTabId(active.id);
+          setMountedIds([active.id]);
           setClosedTabs(Array.isArray(parsed.closedTabs) ? parsed.closedTabs : []);
           return;
         }
@@ -209,6 +217,7 @@ export function DashboardTabsProvider({
     const id = makeId();
     setTabs([{ id, href: currentHref, title: meta.title, iconKey: meta.iconKey }]);
     setActiveTabId(id);
+    setMountedIds([id]);
     setClosedTabs([]);
   }, [storageKey, currentHref, hostedModules]);
 
@@ -253,24 +262,32 @@ export function DashboardTabsProvider({
       skipNextRouteSyncRef.current = true;
       setTabs((prev) => [...prev, next]);
       setActiveTabId(next.id);
+      ensureMounted(next.id);
       if (href !== currentHref) {
         router.push(href);
       }
     },
-    [hostedModules, currentHref, router],
+    [hostedModules, currentHref, router, ensureMounted],
   );
 
   const activateTab = useCallback(
     (id: string) => {
       const target = tabs.find((t) => t.id === id);
-      if (!target) return;
-      skipNextRouteSyncRef.current = true;
+      if (!target || id === activeTabId) return;
+      const alreadyMounted = mountedIds.includes(id);
       setActiveTabId(id);
-      if (target.href !== currentHref) {
-        router.push(target.href);
+      ensureMounted(id);
+      if (typeof window !== "undefined" && window.location.pathname + window.location.search !== target.href) {
+        if (alreadyMounted) {
+          // Instant switch without Next.js router navigation so hidden tabs keep full state
+          window.history.replaceState(null, "", target.href);
+        } else {
+          skipNextRouteSyncRef.current = true;
+          router.push(target.href);
+        }
       }
     },
-    [tabs, currentHref, router],
+    [tabs, activeTabId, mountedIds, router, ensureMounted],
   );
 
   const closeTab = useCallback(
@@ -279,6 +296,7 @@ export function DashboardTabsProvider({
       if (idx === -1) return;
       const closing = tabs[idx];
       setClosedTabs((prev) => [closing, ...prev.filter((c) => c.id !== closing.id)].slice(0, MAX_CLOSED_TABS));
+      setMountedIds((prev) => prev.filter((m) => m !== id));
 
       if (tabs.length === 1) {
         const meta = resolveRouteMeta("/dashboard", hostedModules);
@@ -291,6 +309,7 @@ export function DashboardTabsProvider({
         skipNextRouteSyncRef.current = true;
         setTabs([fresh]);
         setActiveTabId(fresh.id);
+        setMountedIds([fresh.id]);
         if (currentHref !== "/dashboard") router.push("/dashboard");
         return;
       }
@@ -300,14 +319,20 @@ export function DashboardTabsProvider({
 
       if (id === activeTabId) {
         const nextActive = nextTabs[Math.min(idx, nextTabs.length - 1)];
-        skipNextRouteSyncRef.current = true;
+        const alreadyMounted = mountedIds.includes(nextActive.id);
         setActiveTabId(nextActive.id);
-        if (nextActive.href !== currentHref) {
-          router.push(nextActive.href);
+        ensureMounted(nextActive.id);
+        if (typeof window !== "undefined" && window.location.pathname + window.location.search !== nextActive.href) {
+          if (alreadyMounted) {
+            window.history.replaceState(null, "", nextActive.href);
+          } else {
+            skipNextRouteSyncRef.current = true;
+            router.push(nextActive.href);
+          }
         }
       }
     },
-    [tabs, activeTabId, hostedModules, currentHref, router],
+    [tabs, activeTabId, mountedIds, hostedModules, currentHref, router, ensureMounted],
   );
 
   const restoreClosedTab = useCallback(
@@ -320,11 +345,12 @@ export function DashboardTabsProvider({
       skipNextRouteSyncRef.current = true;
       setTabs((prev) => [...prev, restored]);
       setActiveTabId(restored.id);
+      ensureMounted(restored.id);
       if (restored.href !== currentHref) {
         router.push(restored.href);
       }
     },
-    [closedTabs, currentHref, router],
+    [closedTabs, currentHref, router, ensureMounted],
   );
 
   const setActiveTabTitle = useCallback(
@@ -341,6 +367,7 @@ export function DashboardTabsProvider({
     () => ({
       tabs,
       activeTabId,
+      mountedIds,
       closedTabs,
       openTab,
       activateTab,
@@ -348,7 +375,7 @@ export function DashboardTabsProvider({
       restoreClosedTab,
       setActiveTabTitle,
     }),
-    [tabs, activeTabId, closedTabs, openTab, activateTab, closeTab, restoreClosedTab, setActiveTabTitle],
+    [tabs, activeTabId, mountedIds, closedTabs, openTab, activateTab, closeTab, restoreClosedTab, setActiveTabTitle],
   );
 
   return <TabContext.Provider value={value}>{children}</TabContext.Provider>;
@@ -538,5 +565,43 @@ export function DashboardTabBar() {
         </div>
       </div>
     </div>
+  );
+}
+
+export function DashboardTabPanels() {
+  const { tabs, activeTabId, mountedIds } = useDashboardTabs();
+  const mountedSet = useMemo(() => new Set(mountedIds), [mountedIds]);
+
+  return (
+    <>
+      {tabs
+        .filter((tab) => mountedSet.has(tab.id) || tab.id === activeTabId)
+        .map((tab) => {
+          const isActive = tab.id === activeTabId;
+          const fullBleed = isFullBleedRoute(tab.href);
+          return (
+            <div
+              key={tab.id}
+              role="tabpanel"
+              aria-hidden={!isActive}
+              className={
+                !isActive
+                  ? "hidden"
+                  : fullBleed
+                    ? "flex-1 min-h-0 flex flex-col overflow-hidden"
+                    : "flex-1 min-h-0 overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8"
+              }
+            >
+              {fullBleed ? (
+                <TabRouteView href={tab.href} />
+              ) : (
+                <div className="max-w-5xl mx-auto">
+                  <TabRouteView href={tab.href} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+    </>
   );
 }
