@@ -118,13 +118,26 @@ async def invoke_installed_tool(
         request.workspace_id, installation_id, artifact_id,
         {collection.name: collection for collection in manifest.storage.collections},
     )
-    count = await ExtensionStorageService(db).count(context, tool.operation.collection)
+    count = result = None
+    if tool.operation.type == "storage.count":
+        if request.command is not None or request.project_id is not None:
+            return await reject(422, "invalid_input", "Count takes no arguments.")
+        count = await ExtensionStorageService(db).count(context, tool.operation.collection)
+    else:
+        from src.services.actions import run_action
+        try:
+            async with db.begin_nested():
+                result = await run_action(db, actor, request, tool.operation, context)
+        except HTTPException as exc:
+            return await reject(exc.status_code, "action_rejected", str(exc.detail))
+        except (ValueError, TypeError, OverflowError):
+            return await reject(422, "invalid_input", "Invalid action input.")
     entry = ExtensionToolInvocation(**evidence, outcome="succeeded")
     db.add(entry)
     await db.flush()
     return ToolInvocationResponse(
         invocation_id=entry.id, installation_id=installation_id, installation_revision=revision,
-        version_id=version_id, artifact_digest=digest, tool_id=request.tool_id, count=count,
+        version_id=version_id, artifact_digest=digest, tool_id=request.tool_id, count=count, result=result,
     )
 
 

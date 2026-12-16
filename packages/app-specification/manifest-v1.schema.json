@@ -1,9 +1,78 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "ActionDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "action.v1",
+          "title": "Type",
+          "type": "string"
+        },
+        "moduleId": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Moduleid",
+          "type": "string"
+        },
+        "collections": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Collections",
+          "type": "array"
+        },
+        "allow": {
+          "items": {
+            "enum": [
+              "get",
+              "query",
+              "create",
+              "replace",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Allow",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "moduleId",
+        "collections",
+        "allow"
+      ],
+      "title": "ActionDefinition",
+      "type": "object"
+    },
     "Collection": {
       "additionalProperties": false,
       "properties": {
+        "indexes": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Indexes"
+        },
         "name": {
           "maxLength": 40,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
@@ -162,6 +231,55 @@
     "ElementProvider": {
       "additionalProperties": false,
       "properties": {
+        "publishedField": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publishedfield"
+        },
+        "parentCollection": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parentcollection"
+        },
+        "ports": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "references_task",
+                  "references_competition",
+                  "references_calendar",
+                  "references_record"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ports"
+        },
         "version": {
           "const": 1,
           "title": "Version",
@@ -210,6 +328,29 @@
         "titleField"
       ],
       "title": "ElementProvider",
+      "type": "object"
+    },
+    "InstallationQuota": {
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Records",
+          "type": "integer"
+        },
+        "bytes": {
+          "maximum": 67108864,
+          "minimum": 16384,
+          "title": "Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "records",
+        "bytes"
+      ],
+      "title": "InstallationQuota",
       "type": "object"
     },
     "KnowledgeProvider": {
@@ -268,11 +409,15 @@
               "tools:invoke",
               "knowledge:read",
               "intelligence:read",
-              "lattice:read"
+              "lattice:read",
+              "actions:invoke",
+              "lattice:inspect",
+              "lattice:write",
+              "user:read"
             ],
             "type": "string"
           },
-          "maxItems": 8,
+          "maxItems": 13,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true
@@ -345,6 +490,17 @@
     "Storage": {
       "additionalProperties": false,
       "properties": {
+        "quota": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InstallationQuota"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "collections": {
           "items": {
             "$ref": "#/$defs/Collection"
@@ -389,10 +545,14 @@
               "$ref": "#/$defs/ToolOperation"
             },
             {
+              "$ref": "#/$defs/ActionDefinition"
+            },
+            {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "title": "Operation"
         }
       },
       "required": [

@@ -4,7 +4,7 @@ from datetime import datetime
 import uuid
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Table, Column, Text, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -70,3 +70,30 @@ class ExtensionRecord(Base, RegistryRecord):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     data: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("extension_records.id", ondelete="CASCADE"))
+    revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="1")
+
+
+Index("extension_children", ExtensionRecord.parent_id)
+Index("extension_filter", ExtensionRecord.data, postgresql_using="gin", postgresql_ops={"data": "jsonb_path_ops"})
+Index("extension_seek", ExtensionRecord.installation_id, ExtensionRecord.collection_id,
+      ExtensionRecord.context_key, ExtensionRecord.updated_at, ExtensionRecord.id)
+receipts = Table(
+    "extension_receipts", Base.metadata,
+    Column("installation_id", UUID, ForeignKey("workspace_app_installations.id", ondelete="CASCADE"), primary_key=True),
+    Column("key_hash", Text, primary_key=True),
+    Column("fingerprint", Text, nullable=False),
+    Column("result", JSONB, nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+)
+
+private_slots = Table(
+    "extension_private_slots", Base.metadata,
+    Column("installation_id", UUID, ForeignKey("workspace_app_installations.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", UUID, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("module_id", Text, primary_key=True),
+    Column("partition", Text, primary_key=True),
+    Column("slot", Text, primary_key=True),
+    Column("value", JSONB, nullable=False),
+    Column("expires_at", DateTime(timezone=True)),
+)

@@ -9,6 +9,7 @@ export interface ClientOptions {
 }
 export interface RecordItem<T extends JsonObject> {
   id: string;
+  revision?: number;
   schema_version: number;
   data: T;
   created_at: string;
@@ -81,6 +82,7 @@ export function createVoidTransport(
   options: ClientOptions,
 ): <T>(path: string, options?: RequestInit) => Promise<T>;
 export function createStorageClient(options: ClientOptions): {
+  command(body: JsonObject): Promise<JsonObject>;
   collections(): Promise<{ name: string; schema_version: number }[]>;
   collection<T extends JsonObject = JsonObject>(name: string): RecordClient<T> & {
     get(id: string): Promise<RecordItem<T>>;

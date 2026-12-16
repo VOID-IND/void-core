@@ -38,6 +38,7 @@ PORTS = {
     "research_project": ("research", "project", "project_id"),
     "research_event": ("research", "competition", "competition_id"),
     "depends_on": ("task", "task", "dependency"),
+    **{"references_"+kind: ("record",kind,"reference") for kind in ("task","competition","calendar","record")},
     "references_project": ("record", "project", "reference"),
     "references_research": ("record", "research", "reference"),
 }
@@ -46,7 +47,7 @@ PORTS = {
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: UUID
-    port: Literal["research_project", "research_event", "depends_on", "references_project", "references_research"]
+    port: Literal["research_project", "research_event", "depends_on", "references_project", "references_research", "references_task", "references_calendar", "references_competition", "references_record"]
     previous: UUID | None
     target: UUID | None
 
@@ -119,6 +120,7 @@ def projection(db, actor, workspace, role, core_only=False):
                             func.jsonb_build_object(
                                 literal("primitive"), spec["primitive"].astext,
                                 literal("type"), manifest["id"].astext + "." + spec["type"].astext,
+                                literal("ports"), spec["ports"], literal("parent"), record.parent_id,
                                 literal("installation"), releases.c.id, literal("module"), spec["moduleId"].astext,
                                 literal("project"), Project.id, literal("digest"), releases.c.digest,
                                 literal("revision"), releases.c.revision))
@@ -134,6 +136,9 @@ def projection(db, actor, workspace, role, core_only=False):
                                 and_(module.c.value["type"].astext == "workspace.page",
                                      record.context_key == "workspace", can_manage)),
                             func.jsonb_typeof(record.data.op("->")(spec["titleField"].astext)) == "string",
+                            or_(spec["publishedField"].astext.is_(None),
+                                record.data.op("->")(spec["publishedField"].astext) == func.to_jsonb(literal(True))),
+                            spec["parentCollection"].astext.is_not(None) == record.parent_id.is_not(None),
                             func.length(func.trim(title)) > 0))
     return union_all(*parts).cte("visible_elements")
 
@@ -155,6 +160,8 @@ def relationships(workspace, core_only):
     if not core_only:
         links.append(select(references.c.record_id, references.c.target_id, literal("references_")+references.c.target_kind)
                      .where(references.c.workspace_id == workspace))
+        links.append(edge(ExtensionRecord.id, ExtensionRecord.parent_id, "child_of").where(
+            ExtensionRecord.workspace_id == workspace, ExtensionRecord.parent_id.is_not(None)))
         links.append(edge(ExtensionRecord.id, Project.id, "hosted_in").join(
             Project, ExtensionRecord.context_key == literal("project:")+cast(Project.id, String)
         ).where(ExtensionRecord.workspace_id == workspace, Project.workspace_id == workspace))
@@ -234,7 +241,16 @@ async def mutate(db, actor, workspace_id, change: Change):
             ).scalar_subquery()).with_for_update(read=True, of=[WorkspaceAppInstallation, RegistryAppArtifact])
         if not await db.scalar(lock):
             raise HTTPException(404, "Record unavailable")
-        await db.execute(select(ExtensionRecord.id).where(ExtensionRecord.id == source).with_for_update())
+        if destination == "record":
+            for target in (old, new):
+                if target and not await db.scalar(consented_installations(workspace_id, ["storage:read","lattice:read"]).where(
+                    WorkspaceAppInstallation.id == select(ExtensionRecord.installation_id).where(
+                        ExtensionRecord.id == target, ExtensionRecord.workspace_id == workspace_id).scalar_subquery()
+                ).with_for_update(read=True, of=[WorkspaceAppInstallation, RegistryAppArtifact])):
+                    raise HTTPException(404, "Target unavailable")
+        lock_ids = [source, old, new] if destination == "record" else [source]
+        await db.execute(select(ExtensionRecord.id).where(ExtensionRecord.workspace_id == workspace_id,
+            ExtensionRecord.id.in_(lock_ids)).order_by(ExtensionRecord.id).with_for_update())
     visible = projection(db, actor, workspace_id, role)
     allowed = {(row.id, row.kind): row.editable for row in await db.execute(
         select(visible).where(visible.c.id.in_([source, old, new])))}
@@ -246,13 +262,18 @@ async def mutate(db, actor, workspace_id, change: Change):
         if endpoint:
             if (endpoint, destination) not in allowed:
                 raise HTTPException(404, "Element unavailable")
-            await resource(db, workspace_id, destination, endpoint)
+            if destination != "record":
+                await resource(db, workspace_id, destination, endpoint)
     conflict = HTTPException(409, "Relationship changed. Refresh the graph.")
     if origin == "record":
+        if new and destination not in ("project", "research"):
+            meta = await db.scalar(select(visible.c.meta).where(visible.c.id == source))
+            if change.port not in (meta.get("ports") or []):
+                raise HTTPException(403, "Unregistered relationship")
         params = dict(ws=workspace_id, src=source, kind=destination, dst=new)
         where = "workspace_id=:ws AND record_id=:src AND target_kind=:kind"
         current = await db.scalar(text("SELECT target_id FROM lattice_references WHERE "+where), params)
-        if current and old is None:
+        if current and old is None and destination in ("project","research","competition"):
             model = CORE[destination][0]
             existing = await db.scalar(select(model.id).where(
                 model.workspace_id == workspace_id, model.id == current, model.is_deleted.is_(False)))

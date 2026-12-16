@@ -79,6 +79,7 @@ export function createStorageClient(options) {
   const request = createVoidTransport(options);
   const root = "/extension-storage/collections";
   return {
+    command: (body) => request("/extension-storage/commands", json("POST", body)),
     collections: () => request(root),
     collection(name) {
       const path = `${root}/${segment(name)}/records`;

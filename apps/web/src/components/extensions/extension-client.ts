@@ -118,6 +118,8 @@ export function installedApp(workspaceId: string, module: HostedModule, projectI
   const params = { revision: module.installation_revision, project_id: projectId };
   return {
     loadPackage: (signal: AbortSignal) => fetchBytes(`${root}/package${query(params)}`, signal),
+    command: <T = unknown>(method: "commands" | "preferences" | "graph", data: unknown) =>
+      extensionRequest(`${root}/${method}${query(params)}`, jsonBody("POST", data)) as Promise<T>,
     check: async () => { await extensionRequest(`${root}${query(params)}`, { method: "HEAD" }); },
     storage: recordStorage((c) => `${root}/collections/${c}/records`, params),
   };

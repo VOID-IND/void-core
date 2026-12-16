@@ -46,9 +46,9 @@ Title = Annotated[
 ]
 Scope = Literal[
     "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke",
-    "knowledge:read", "intelligence:read", "lattice:read",
+    "knowledge:read", "intelligence:read", "lattice:read", "actions:invoke", "lattice:inspect", "lattice:write", "user:read",
 ]
-MAX_SCOPES = 8
+MAX_SCOPES = 13
 RecordField = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")]
 Description = Annotated[
     str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
@@ -92,11 +92,18 @@ class ToolOperation(ManifestModel):
     collection: Slug
 
 
+class ActionDefinition(ManifestModel):
+    type: Literal["action.v1"]
+    moduleId: Slug
+    collections: Annotated[list[Slug], Field(min_length=1, max_length=8)]
+    allow: Annotated[list[Literal["get", "query", "create", "replace", "remove"]], Field(min_length=1, max_length=5)]
+
+
 class ToolContribution(ManifestModel):
     id: Slug
     title: Title
     description: Description
-    operation: ToolOperation | None = None
+    operation: ToolOperation | ActionDefinition | None = None
 
     @model_serializer(mode="wrap")
     def serialize_tool(self, handler: SerializerFunctionWrapHandler):
@@ -147,13 +154,20 @@ class Permissions(ManifestModel):
         return scopes
 
 
+class InstallationQuota(ManifestModel):
+    records: Annotated[int, Field(strict=True, ge=1, le=10000)]
+    bytes: Annotated[int, Field(strict=True, ge=16384, le=67108864)]
+
+
 class Collection(ManifestModel):
+    indexes: Annotated[list[RecordField], Field(min_length=1, max_length=8)] | None = None
     name: Slug
     schemaPath: SchemaPath
     schemaVersion: Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 
 class Storage(ManifestModel):
+    quota: InstallationQuota | None = None
     collections: Annotated[list[Collection], Field(max_length=16)]
 
     @field_validator("collections")
@@ -178,6 +192,9 @@ Runtime = Annotated[DeclarativeRuntime | SandboxRuntime, Field(discriminator="ty
 
 
 class ElementProvider(ManifestModel):
+    publishedField: RecordField | None = None
+    parentCollection: Slug | None = None
+    ports: Annotated[list[Literal["references_task", "references_competition", "references_calendar", "references_record"]], Field(max_length=4)] | None = None
     version: Literal[1]
 
     @field_validator("version", mode="before")
@@ -265,8 +282,28 @@ class ExtensionManifest(ManifestModel):
         if not self.modules and not self.tools and not self.knowledgeProviders:
             raise ValueError("a release requires a module, tool or knowledge provider")
         scopes = self.permissions.scopes
+        if "user:read" in scopes and (not self.is_sandbox or _version_tuple(self.platformApi.minimum) < (1,2,0)):
+            raise ValueError("User context requires a 1.2 sandbox")
+        if self.storage.quota or any(c.indexes for c in self.storage.collections):
+            if _version_tuple(self.platformApi.minimum) < (1, 2, 0):
+                raise ValueError("storage v2 requires platform API 1.2.0")
+            for c in self.storage.collections:
+                _unique(c.indexes or [], "indexed fields")
         names = {collection.name for collection in self.storage.collections}
-        _unique([item.moduleId for item in self.elements], "element modules")
+        if "lattice:write" in scopes and ("lattice:inspect" not in scopes or "storage:write" not in scopes):
+            raise ValueError("Graph edits require inspection and write consent")
+        if "lattice:inspect" in scopes and ("lattice:read" not in scopes or not self.is_sandbox or _version_tuple(self.platformApi.minimum) < (1,2,0)):
+            raise ValueError("Graph inspection requires a mapped code app on API 1.2.0")
+        if _version_tuple(self.platformApi.minimum) < (1,2,0) or not self.is_sandbox:
+            _unique([item.moduleId for item in self.elements], "element modules")
+            if any(e.publishedField or e.parentCollection or e.ports is not None for e in self.elements):
+                raise ValueError("Projection options require code apps on API 1.2.0")
+        for item in self.elements:
+            _unique(item.ports or [], "relationship ports")
+            if item.parentCollection and (not item.publishedField or not any(
+                p.moduleId == item.moduleId and p.collection == item.parentCollection and not p.parentCollection
+                and not p.publishedField for p in self.elements)):
+                raise ValueError("Child projections require an explicit publication flag and root mapping")
         if bool(self.elements) != ("lattice:read" in scopes):
             raise ValueError("elements require explicit lattice:read consent")
         modules = {module.id: module for module in self.modules}
@@ -298,8 +335,20 @@ class ExtensionManifest(ManifestModel):
         if bool(operations) != ("tools:invoke" in scopes):
             raise ValueError("tool operations and tools:invoke must be used together")
         if operations:
-            if "storage:read" not in scopes or any(operation.collection not in names for operation in operations):
+            if "storage:read" not in scopes or any(operation.collection not in names for operation in operations if isinstance(operation, ToolOperation)):
                 raise ValueError("storage.count requires storage:read and a declared collection")
+        actions = [op for op in operations if isinstance(op, ActionDefinition)]
+        if bool(actions) != ("actions:invoke" in scopes):
+            raise ValueError("actions require actions:invoke consent")
+        for op in actions:
+            _unique(op.allow, "action primitives")
+            _unique(op.collections, "action collections")
+            if not self.is_sandbox or _version_tuple(self.platformApi.minimum) < (1, 2, 0):
+                raise ValueError("actions require code apps on platform API 1.2.0")
+            if op.moduleId not in modules or not set(op.collections) <= names:
+                raise ValueError("actions must use a declared module and collections")
+            if set(op.allow) - {"get", "query"} and "storage:write" not in scopes:
+                raise ValueError("mutating actions require storage:write")
         if any(module.type == "project.tab" for module in self.modules) and "projects:read" not in scopes:
             raise ValueError("project.tab requires projects:read")
         storage_scopes = any(scope in scopes for scope in ("storage:read", "storage:write"))

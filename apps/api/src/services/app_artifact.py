@@ -178,11 +178,15 @@ def verify_package(
                 _verify_declarative(archive, manifest, allow_sandbox)
             storage_contract = {
                 "collections": sorted(
-                    (collection.model_dump(mode="json") for collection in manifest.storage.collections),
+                    (collection.model_dump(mode="json", exclude={"indexes"}) for collection in manifest.storage.collections),
                     key=lambda collection: collection["name"],
                 ),
                 "files": collection_schemas,
             }
+            # Parent identity is part of the persisted contract. Keep old digests byte-identical.
+            parents = sorted((e.moduleId, e.collection, e.parentCollection) for e in manifest.elements if e.parentCollection)
+            if parents:
+                storage_contract["parents"] = parents
             return manifest, VerifiedArtifact(
                 digest=digest, storage_digest=sha256(canonical_json(storage_contract)).hexdigest(),
             )

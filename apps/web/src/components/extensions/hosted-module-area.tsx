@@ -1,12 +1,17 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useRef, useEffect, useMemo, useState } from "react";
 import { LayoutPanelTop, Plus, Trash2, X } from "lucide-react";
 import {
   BoardNote, HostedModule, RecordItem,
 } from "@void-platform/vdk";
 import { Button } from "@/components/ui/button";
-import { AppFrame } from "./app-frame";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useTabQueryParam } from "@/components/dashboard/tab-route-view";
+import { BridgeError, type AppContext, type HostHandlers } from "./app-bridge";
+import { destination, exportFile } from "./host-actions";
+import { VoidApiError } from "@void-platform/vdk";
+import { AppFrame, bridgeError } from "./app-frame";
 import { host, installedApp, useHostedModules } from "./extension-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { RecordLinks } from "./lattice-links";
@@ -237,9 +242,77 @@ function NoteBoard({
 function InstalledApp({ module, workspaceId, projectId }: { module: HostedModule; workspaceId: string; projectId?: string }) {
   const client = useQueryClient();
   const api = useMemo(() => installedApp(workspaceId, module, projectId), [workspaceId, module, projectId]);
+  const router = useRouter();
+  const params = useSearchParams();
+  const record = useTabQueryParam("record", params.get("record"));
+  const element = useTabQueryParam("element", params.get("element"));
+  const [extra, setExtra] = useState<Partial<AppContext> | null>();
+  const pending = useRef<((approved:boolean)=>void) | null>(null);
+  const [prompt, setPrompt] = useState("");
+  useEffect(() => {
+    let live = true;
+    setExtra(undefined);
+    Promise.all([
+      api.command<Pick<AppContext,"user"|"capabilitiesVersion">>("preferences",{op:"context"}),
+      record ? api.command<AppContext["params"]>("graph",{op:"open",id:record,element}) : undefined,
+    ]).then(([ctx,params]) => {
+      if (live) setExtra({...ctx,params});
+    }).catch(() => { if (live) setExtra(null); });
+    return () => { live = false; pending.current?.(false); };
+  }, [api,record,element]);
   if (!module.artifact_digest || !module.app_id) return null;
-  return (
+  if (!extra) return extra === null ? <p role="alert">App or linked element unavailable.</p> : <p role="status">Opening app…</p>;
+  function ask(text:string) {
+    if (pending.current || document.hidden) throw new BridgeError("unavailable","Interaction unavailable.");
+    setPrompt(text);
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => pending.current?.(false), 12000);
+      pending.current = (ok) => {
+        clearTimeout(timer);
+        pending.current = null;
+        setPrompt("");
+        resolve(ok);
+      };
+    });
+  }
+  const operations: HostHandlers = {
+    "storage.command": (body) => api.command("commands", body).catch(e => {
+      if (e instanceof VoidApiError && e.status === 409) throw new BridgeError("conflict",e.message);
+      throw bridgeError(e);
+    }),
+    "host.preferences": (body) => api.command("preferences",body).catch(e => { throw bridgeError(e); }),
+    "host.graph": async (body) => {
+      if (body.op === "navigate" && !await ask("Open a linked workspace item?")) return {opened:false};
+      const node = await api.command<Parameters<typeof destination>[0]>("graph",body).catch(e => { throw bridgeError(e); });
+      if (body.op !== "navigate") return node;
+      router.push(destination(node));
+      return {opened:true};
+    },
+    "host.confirm": async ({message}) => {
+      if (typeof message !== "string" || !message.trim() || message.length > 180) throw new BridgeError("bad_request","Invalid message.");
+      await api.check();
+      return ask(message);
+    },
+    "host.download": async ({name,bytes}) => {
+      const file = exportFile(name,bytes);
+      if (!await ask(`Save ${file.name} (${file.blob.size} bytes)?`)) return false;
+      await api.check();
+      const anchor = document.createElement("a");
+      anchor.download = file.name;
+      anchor.href = URL.createObjectURL(file.blob);
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(anchor.href),30000);
+      return true;
+    },
+  };
+  return <>
+    {prompt && <div role="group" aria-label="App request" className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
+      <span className="break-all">{module.app_id} asks <bdi>{prompt}</bdi></span>
+      <Button onClick={() => pending.current?.(false)}>Cancel</Button>
+      <Button onClick={() => pending.current?.(true)}>Allow</Button>
+    </div>}
     <AppFrame
+      operations={operations}
       title={module.title}
       expectedDigest={module.artifact_digest}
       loadPackage={api.loadPackage}
@@ -247,12 +320,13 @@ function InstalledApp({ module, workspaceId, projectId }: { module: HostedModule
       storage={api.storage}
       onUnavailable={() => void client.invalidateQueries({ queryKey: ["hosted-modules", workspaceId] })}
       context={{
+        ...extra,
         app: { id: module.app_id, version: module.app_version ?? "" },
         module: { id: module.module_id, type: projectId ? "project.tab" : "workspace.page" },
         workspaceId, projectId: projectId ?? null, canWrite: module.can_write, dev: false,
       }}
     />
-  );
+  </>;
 }
 
 export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
@@ -261,10 +335,11 @@ export function HostedModuleArea({ workspaceId, projectId, moduleKey }: {
   moduleKey?: string;
 }) {
   const query = useHostedModules(workspaceId, projectId);
+  const selectedLink = useTabQueryParam("app",useSearchParams().get("app"));
   const [selected, setSelected] = useState<string | null>(null);
   useEffect(() => {
-    if (projectId) setSelected(new URLSearchParams(window.location.search).get("app"));
-  }, [projectId]);
+    if (projectId) setSelected(selectedLink);
+  }, [projectId,selectedLink]);
   const keyOf = (module: HostedModule) => `${module.installation_id}:${module.module_id}`;
   if (query.isPending) return projectId ? null : <p role="status" className="text-sm text-text-secondary">Loading apps…</p>;
   if (query.isError) return <p role="alert" className="text-sm text-semantic-danger">{message(query.error)}</p>;

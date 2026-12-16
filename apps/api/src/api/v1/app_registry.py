@@ -28,7 +28,7 @@ from src.schemas.extension_manifest import MAX_MANIFEST_BYTES, parse_extension_m
 from src.services.app_artifact import MAX_UPLOAD_BYTES
 from src.services.app_registry_service import AppRegistryService
 
-PLATFORM_API_VERSION = "1.1.0"
+PLATFORM_API_VERSION = "1.2.0"
 
 
 def _service(db: Annotated[AsyncSession, Depends(get_db)]) -> AppRegistryService:

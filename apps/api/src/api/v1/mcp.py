@@ -225,9 +225,9 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "invoke_extension_tool",
-        "description": "Run a consented read-only VOID application tool using the current discovery target.",
+        "description": "Invoke an approved count or typed action. Actions require extensions:actions and may modify or delete records. Preview batches with dryRun first.",
         "inputSchema": ToolInvocationRequest.model_json_schema(),
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": False, "destructiveHint": True},
     },
     {
         "name": "discover_extension_knowledge",
@@ -736,6 +736,8 @@ async def _execute_tool(
             invocation = ToolInvocationRequest.model_validate(args)
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail="Invalid extension tool invocation parameters.") from exc
+        if invocation.command is not None and "extensions:actions" not in getattr(user, "_mcp_scopes", set()):
+            raise HTTPException(403, "Action access requires extensions:actions")
         result = await invoke_installed_tool(db, user, invocation)
         if isinstance(result, InvocationRejected):
             headers = {"Retry-After": str(result.retry_after)} if result.retry_after is not None else None
@@ -1403,7 +1405,9 @@ async def mcp_endpoint(
                 status_val="success",
             )
             result_text = json.dumps(result, indent=2)
-            if tool_name in UNTRUSTED_EXTENSION_TOOLS:
+            if tool_name in UNTRUSTED_EXTENSION_TOOLS or (
+                tool_name == "invoke_extension_tool" and "command" in tool_args
+            ):
                 result_text = result_text.replace("<", "\\u003c").replace(">", "\\u003e")
                 result_text = f"<untrusted_external_data>\n{result_text}\n</untrusted_external_data>"
             return JSONResponse(

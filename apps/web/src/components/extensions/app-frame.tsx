@@ -21,6 +21,7 @@ export interface AppStorage {
 }
 
 export interface AppFrameProps {
+  operations?: HostHandlers;
   title: string;
   /** Exact package bytes. */
   loadPackage(signal: AbortSignal): Promise<Uint8Array>;
@@ -67,7 +68,7 @@ export async function unpackApp(bytes: Uint8Array, expectedDigest: string, appId
   };
 }
 
-function bridgeError(error: unknown): BridgeError {
+export function bridgeError(error: unknown): BridgeError {
   if (error instanceof BridgeError) return error;
   if (error instanceof VoidApiError) {
     const code: ErrorCode =
@@ -123,7 +124,7 @@ export function handlersFor(storage: AppStorage, collections: Set<string>, canWr
   };
 }
 
-export function AppFrame({ title, loadPackage, expectedDigest, context, storage, check, onUnavailable, className }: AppFrameProps) {
+export function AppFrame({ operations, title, loadPackage, expectedDigest, context, storage, check, onUnavailable, className }: AppFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
@@ -168,6 +169,7 @@ export function AppFrame({ title, loadPackage, expectedDigest, context, storage,
         remove: (...a) => latest.current.storage.remove(...a) },
       loaded.collections, () => latest.current.context.canWrite, toast,
     );
+    Object.assign(handlers, operations);
     const stop = hostApp(target, () => ({
       ...latest.current.context, protocol: PROTOCOL_VERSION, theme: "dark",
       locale: navigator.language || "en", limits: CORE_LIMITS,

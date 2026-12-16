@@ -46,6 +46,8 @@ type NodeData = {
   primitive: string;
   editable: boolean;
   current: Record<string, { id: string; title: string }>;
+  ports?: string[] | null;
+  parent?: string | null;
   installation?: string;
   module?: string;
   project?: string;
@@ -541,7 +543,8 @@ function Explorer({
   const outputs = (node: NodeData) =>
     !node.editable
       ? []
-      : Object.keys(ports).filter((k) => ports[k][0] === node.kind);
+      : Object.keys(ports).filter((k) => ports[k][0] === node.kind && (node.kind !== "record" ||
+          ["references_project","references_research"].includes(k) || node.ports?.includes(k)));
   const compatible = (node: NodeData) =>
     !!source?.editable &&
     ports[port]?.[0] === source.kind &&
@@ -1690,8 +1693,8 @@ function Explorer({
                       className="block underline mb-2"
                       href={
                         source.project
-                          ? `/dashboard/projects/${source.project}?app=${source.installation}:${source.module}&record=${source.id}#project-apps`
-                          : `/dashboard/apps/${source.installation}/${source.module}?record=${source.id}`
+                          ? `/dashboard/projects/${source.project}?app=${source.installation}:${source.module}&record=${source.parent ?? source.id}${source.parent ? `&element=${source.id}` : ""}#project-apps`
+                          : `/dashboard/apps/${source.installation}/${source.module}?record=${source.parent ?? source.id}${source.parent ? `&element=${source.id}` : ""}`
                       }
                     >
                       Open record ↗

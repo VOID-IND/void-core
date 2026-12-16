@@ -33,3 +33,7 @@ This index catalog tracks all consequential architectural decisions made in VOID
 | [ADR-0027](0027-control-password-sign-in.md) | VOID Control password sign-in | `Accepted` | 2026-12-12 | Preconfigured administrator and throttled password verification. |
 | [ADR-0028](0028-marketplace-self-service-source.md) | Self-service marketplace source | `Accepted` | 2026-12-13 | Publisher proof, repository-scoped GitHub App credentials and private artifact review. |
 | [ADR-0030](0030-code-apps-and-dev-sessions.md) | Code apps and dev sessions | `Accepted` | 2026-12-15 | Sandbox runtime for SDK-built apps, verified frames, 5 MiB bundles and creator-only live previews. |
+
+- [0031 Transactional extension commands](0031-storage-actions.md)
+- [0032 Projected records and host capabilities](0032-projections-bridge.md)
+- [0033 Reviewed runtime assets and collaboration, design only](0033-reviewed-runtime-assets.md)

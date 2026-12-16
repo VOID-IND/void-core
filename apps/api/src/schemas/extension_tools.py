@@ -2,7 +2,9 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_serializer
+from src.schemas.extension_storage import StorageRecordPage, StorageRecordResponse
+from src.services.storage_commands import Batch, Get, Query
 
 from src.schemas.app_registry import Digest, RegistryRequest, RegistryResponse, Revision
 from src.schemas.extension_manifest import AppId, ReleaseVersion, Slug, ToolContribution
@@ -33,6 +35,8 @@ class InstalledToolPage(RegistryResponse):
 
 
 class ToolInvocationTarget(RegistryRequest):
+    command: Batch | Get | Query | None = None
+    project_id: UUID | None = None
     installation_revision: Revision
     artifact_digest: Digest
 
@@ -43,6 +47,21 @@ class ToolInvocationRequest(ToolInvocationTarget):
     tool_id: Slug
 
 
+class Saved(RegistryResponse):
+    id: UUID
+    revision: int
+
+
+class Removed(RegistryResponse):
+    id: UUID
+    removed: Literal[True]
+
+
+class BatchResult(RegistryResponse):
+    changes: list[Saved | Removed]
+    dryRun: bool
+
+
 class ToolInvocationResponse(RegistryResponse):
     invocation_id: UUID
     installation_id: UUID
@@ -50,7 +69,12 @@ class ToolInvocationResponse(RegistryResponse):
     version_id: UUID
     artifact_digest: Digest
     tool_id: Slug
-    count: int
+    count: int | None = None
+    result: BatchResult | StorageRecordPage | StorageRecordResponse | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_output(self, handler):
+        return {k:v for k,v in handler(self).items() if v is not None}
 
 
 class ToolInvocationAuditEntry(RegistryResponse):

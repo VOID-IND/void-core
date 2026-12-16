@@ -13,7 +13,7 @@ DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 ALLOWED_KEYWORDS = frozenset({
     "$schema", "title", "description", "type", "properties", "required", "additionalProperties",
     "items", "minItems", "maxItems", "minLength", "maxLength", "minimum", "maximum",
-    "enum", "const", "minProperties", "maxProperties",
+    "uniqueItems", "multipleOf", "exclusiveMinimum", "exclusiveMaximum", "enum", "const", "minProperties", "maxProperties",
 })
 
 
@@ -69,6 +69,10 @@ def collection_validator(raw: bytes) -> Draft202012Validator:
             raise ValueError("Collection schema exceeds the supported structure.")
         if node.keys() - ALLOWED_KEYWORDS or node.get("$schema", DRAFT_2020_12) != DRAFT_2020_12:
             raise ValueError("Collection schema contains an unsupported keyword or dialect.")
+        if node.get("uniqueItems") is True and not (type(node.get("maxItems")) is int and 0 <= node["maxItems"] <= 128):
+            raise ValueError("uniqueItems requires maxItems at most 128.")
+        if "multipleOf" in node and type(node["multipleOf"]) is not int:
+            raise ValueError("multipleOf must be an integer.")
         properties = node.get("properties", {})
         if not isinstance(properties, dict):
             raise ValueError("Schema properties must be an object.")

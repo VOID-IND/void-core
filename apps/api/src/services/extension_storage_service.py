@@ -38,6 +38,7 @@ class StorageContext:
     artifact_id: UUID
     collections: dict[str, Collection]
     context_key: str = ""
+    principal: str = ""
 
 
 def _invalid_credential() -> HTTPException:
@@ -179,7 +180,8 @@ class ExtensionStorageService:
             raise _invalid_credential()
         if scope not in credential.scopes or scope not in installation.approved_scopes:
             raise HTTPException(status_code=403, detail="Storage scope is not granted.")
-        return StorageContext(workspace_id, installation_id, artifact.id, await self._collections(installation.version_id))
+        return StorageContext(workspace_id, installation_id, artifact.id, await self._collections(installation.version_id),
+                              principal=f"issuer:{credential.issued_by or credential.id}:{credential.revision}")
 
     @staticmethod
     def _declaration(context: StorageContext, name: str) -> Collection:
@@ -303,6 +305,15 @@ class ExtensionStorageService:
         return [KnowledgeHit(record_id=id_, updated_at=updated, title=title, body=body)
                 for id_, updated, title, body in rows]
 
+    async def usage(self, context: StorageContext, document=None):
+        document = document or await self.db.scalar(select(RegistryAppVersion.manifest).join(
+            RegistryAppArtifact, RegistryAppArtifact.version_id == RegistryAppVersion.id
+        ).where(RegistryAppArtifact.id == context.artifact_id))
+        limits = document["storage"].get("quota") or {"records": MAX_INSTALLATION_RECORDS, "bytes": MAX_INSTALLATION_BYTES}
+        count, used = (await self.db.execute(select(func.count(), func.coalesce(func.sum(ExtensionRecord.size_bytes), 0))
+            .where(ExtensionRecord.workspace_id == context.workspace_id, ExtensionRecord.installation_id == context.installation_id))).one()
+        return {"limits": limits, "used": {"records": count, "bytes": used}}
+
     async def save(
         self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None
     ) -> ExtensionRecord:
@@ -314,15 +325,42 @@ class ExtensionStorageService:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        count, used = (
-            await self.db.execute(
-                select(func.count(ExtensionRecord.id), func.coalesce(func.sum(ExtensionRecord.size_bytes), 0))
-                .where(ExtensionRecord.workspace_id == context.workspace_id,
-                       ExtensionRecord.installation_id == context.installation_id)
-            )
-        ).one()
-        if (record is None and count >= MAX_INSTALLATION_RECORDS) or (
-            used - (record.size_bytes if record is not None else 0) + size > MAX_INSTALLATION_BYTES
+        parent_id = None
+        document = await self.db.scalar(select(RegistryAppVersion.manifest).join(
+            RegistryAppArtifact, RegistryAppArtifact.version_id == RegistryAppVersion.id
+        ).where(RegistryAppArtifact.id == context.artifact_id))
+        if context.context_key == "workspace" or context.context_key.startswith("project:"):
+            kind = "workspace.page" if context.context_key == "workspace" else "project.tab"
+            modules = {m["id"] for m in document["modules"] if m["type"] == kind}
+            for mapping in document.get("elements", []):
+                if mapping["collection"] != name or mapping["moduleId"] not in modules:
+                    continue
+                flag = mapping.get("publishedField")
+                if flag and record and record.data.get(flag) is True and data.get(flag) is not True:
+                    from src.models.lattice import references
+                    await self.db.execute(references.delete().where(
+                        references.c.workspace_id == context.workspace_id,
+                        or_(references.c.record_id == record.id,
+                            (references.c.target_kind == "record") & (references.c.target_id == record.id)),
+                    ))
+                if not mapping.get("parentCollection"):
+                    continue
+                try:
+                    parent_id = UUID(str(data.get("parentId")))
+                except ValueError as exc:
+                    raise HTTPException(422, "A child needs a parentId UUID") from exc
+                parent = await self.db.scalar(self._record_query(context).join(ExtensionCollection,
+                    ExtensionCollection.id == ExtensionRecord.collection_id).where(
+                        ExtensionCollection.name == mapping["parentCollection"], ExtensionRecord.id == parent_id,
+                        ExtensionRecord.parent_id.is_(None)).with_for_update(of=ExtensionRecord))
+                if parent is None or (record and record.parent_id != parent_id):
+                    raise HTTPException(409, "Invalid or changed parent")
+        if record and record.parent_id != parent_id:
+            raise HTTPException(409, "Changing entity ownership is not supported")
+        report = await self.usage(context, document)
+        limits, used = report["limits"], report["used"]
+        if (record is None and used["records"] >= limits["records"]) or (
+            used["bytes"] - (record.size_bytes if record is not None else 0) + size > limits["bytes"]
         ):
             raise HTTPException(status_code=409, detail="Installation storage quota exceeded.")
 
@@ -337,11 +375,12 @@ class ExtensionStorageService:
                 await self.db.flush()
             record = ExtensionRecord(
                 workspace_id=context.workspace_id, installation_id=context.installation_id,
-                collection_id=collection.id, context_key=context.context_key, schema_version=declaration.schemaVersion,
+                parent_id=parent_id, collection_id=collection.id, context_key=context.context_key, schema_version=declaration.schemaVersion,
                 data=data, size_bytes=size, updated_at=now,
             )
             self.db.add(record)
         else:
+            record.revision += 1
             record.data = data
             record.size_bytes = size
             record.updated_at = now

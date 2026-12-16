@@ -4,10 +4,14 @@ The browser frame never receives a VOID credential. Core's dashboard calls these
 every call rechecks CapBAC, the active installation, consented scopes, the pinned unrevoked artifact, the
 installation revision and that the collection is declared. See void-sdk/docs/HOST_SPEC.md.
 """
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from src.services import lattice
+from src.services.extension_installations import consented_installations
+from src.models.app_registry import WorkspaceAppInstallation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -131,3 +135,139 @@ async def delete_app_record(collection: Slug, record_id: UUID, access: Access):
     module = await access.resolve(collection=collection, write=True)
     await access.storage.remove(module.storage, collection, record_id)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post(f"{MODULE}/commands")
+async def app_command(request: Request, access: Access):
+    from src.services.storage_commands import module_command, parse_command
+    raw = await read_bounded_body(request, "application/json", 262144)
+    return ResponseEnvelope(data=await module_command(access, parse_command(raw)))
+
+
+class GraphRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["search","inspect","change","navigate","open"]
+    id: UUID | None = None
+    element: UUID | None = None
+    query: str = Field("", max_length=100)
+    after: UUID | None = None
+    change: lattice.Change | None = None
+
+
+@router.post(f"{MODULE}/graph")
+async def app_graph(access: Access, body: GraphRequest):
+    db, actor, ws = access.db, access.actor, access.workspace_id
+    writing = body.op == "change"
+    role = await lattice.authorize(db, actor, ws, write=writing)
+    module = await access.resolve(write=writing)
+    required = ["lattice:read"]
+    if body.op != "open":
+        required.append("lattice:inspect")
+    if writing:
+        required.append("lattice:write")
+    if not set(required) <= set(module.manifest.permissions.scopes) or not await db.scalar(
+        consented_installations(ws, required).where(WorkspaceAppInstallation.id == access.installation_id)
+    ):
+        raise HTTPException(403, "Missing graph consent")
+    graph = lattice.projection(db, actor, ws, role)
+    if body.op == "search":
+        query = select(graph.c.id,graph.c.kind,graph.c.title,graph.c.meta.op("->>")("type").label("type")).where(
+            graph.c.title.icontains(body.query,autoescape=True),graph.c.kind != "source")
+        if body.after:
+            query = query.where(graph.c.id > body.after)
+        rows = (await db.execute(query.order_by(graph.c.id).limit(21))).mappings().all()
+        return ResponseEnvelope(data=dict(items=[dict(r) for r in rows[:20]],after=rows[19].id if len(rows)>20 else None))
+    if writing and not body.change:
+        raise HTTPException(422, "Missing relationship change")
+    rid = body.change.source if writing else (body.element if body.op=="open" and body.element else body.id)
+    if not rid:
+        raise HTTPException(422, "An element id is required")
+    node = (await db.execute(select(graph).where(graph.c.id == rid))).first()
+    if not node:
+        raise HTTPException(404, "Unavailable element")
+    meta = node.meta
+    if body.op == "navigate":
+        if node.kind == "record":
+            return ResponseEnvelope(data=dict(kind="record", id=node.id, installation=meta["installation"],
+                module=meta["module"],project=meta["project"],parent=meta.get("parent")))
+        if node.kind not in lattice.CORE:
+            raise HTTPException(422, "Unsupported navigation target")
+        return ResponseEnvelope(data=dict(kind=node.kind,id=node.id))
+    if (meta.get("installation"),meta.get("module"),meta.get("project")) != (
+        str(access.installation_id),access.module_id,str(access.project_id) if access.project_id else None
+    ):
+        raise HTTPException(404, "Not an owned element")
+    if body.op == "open":
+        if body.element and not meta.get("parent"):
+            raise HTTPException(404, "Not a child element")
+        if str(body.id) != (meta.get("parent") or str(node.id)):
+            raise HTTPException(404, "Document does not own this element")
+        return ResponseEnvelope(data={"record":body.id, "element":body.element})
+    if writing:
+        if not body.change or not body.change.port.startswith("references_"):
+            raise HTTPException(422,"Expected a record relationship")
+        await lattice.mutate(db,actor,ws,body.change)
+        return ResponseEnvelope(data={"changed":True})
+    page = await lattice.project_graph(db,actor,ws,focus=rid,after=body.after,limit=20)
+    return ResponseEnvelope(data=dict(nodes=[{k:n[k] for k in ("id","kind","type","title")} for n in page["nodes"]],
+        edges=page["edges"],after=page["next_cursor"],ports=["references_project","references_research",*(meta.get("ports") or [])]))
+
+
+class PrivateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["context", "get", "set", "clear"]
+    slot: Literal["preferences", "recovery"] = "preferences"
+    value: dict | None = None
+
+
+@router.post(f"{MODULE}/preferences")
+async def preferences(access: Access, request: Request):
+    from datetime import datetime, timedelta, timezone
+    from src.services.extension_storage_schema import json_object, canonical_json
+    from sqlalchemy.dialects.postgresql import insert
+    from src.models.extension_storage import private_slots as slots
+    raw = await read_bounded_body(request, "application/json", 132096)
+    try:
+        body = PrivateRequest.model_validate(json_object(raw))
+        encoded = canonical_json(body.value)
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "Invalid private state")
+    if body.op in ("set", "clear"):
+        await access.db.scalar(select(WorkspaceAppInstallation.id).where(
+            WorkspaceAppInstallation.id == access.installation_id,
+            WorkspaceAppInstallation.workspace_id == access.workspace_id).with_for_update())
+    module = await access.resolve()
+    if body.op == "context":
+        result = {"capabilitiesVersion": 2}
+        if "user:read" in module.manifest.permissions.scopes and await access.db.scalar(
+            consented_installations(access.workspace_id, ["user:read"]).where(
+                WorkspaceAppInstallation.id == access.installation_id)
+        ):
+            result["user"] = dict(id=access.actor.id, displayName=access.actor.display_name)
+        return ResponseEnvelope(data=result)
+    key = dict(installation_id=access.installation_id, user_id=access.actor.id,
+               module_id=access.module_id, partition=str(access.project_id or ""), slot=body.slot)
+    now = datetime.now(timezone.utc)
+    where = [slots.c[k] == v for k,v in key.items()]
+    recovery = body.slot == "recovery"
+    if body.op == "get":
+        value = await access.db.scalar(select(slots.c.value).where(*where,
+            slots.c.expires_at > now if recovery else slots.c.expires_at.is_(None)))
+        return ResponseEnvelope(data={"value":value})
+    await access.db.execute(slots.delete().where(slots.c.installation_id == access.installation_id,
+        slots.c.expires_at <= now))
+    if body.op == "set":
+        from sqlalchemy import func
+        # Bound aggregate private data even when a user can create many project partitions.
+        count = await access.db.scalar(select(func.count()).select_from(slots).where(
+            slots.c.user_id == access.actor.id, slots.c.installation_id == access.installation_id))
+        if count >= 64 and not await access.db.scalar(select(slots.c.slot).where(*where)):
+            raise HTTPException(409, "Private state limit reached")
+        if body.value is None or len(encoded) > (131072 if recovery else 16384):
+            raise HTTPException(422, "Invalid private slot size")
+        values = dict(value=body.value, expires_at=now+timedelta(hours=24) if recovery else None)
+        await access.db.execute(insert(slots).values(**key, **values).on_conflict_do_update(
+            index_elements=list(key), set_=values))
+    else:
+        await access.db.execute(slots.delete().where(*where))
+    return ResponseEnvelope(data={"value":body.value if body.op=="set" else None})

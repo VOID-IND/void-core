@@ -1,5 +1,7 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+
 ## Web design preview · 2026-12-16
 - Local only. See `apps/web/src/components/public/studio.css`, `src/app/(auth)/account.css`, `src/app/(dashboard)/workspace.css` and the shared public content module. The terms and privacy pages adapt the existing footer text. Review the disclosures before publishing.
 - Production-mode web build generated 92 pages. Public smoke verified 23 Markdown articles and the SDK bridge check passed. The new `apps/web/tests/workspace-design.mjs` exercises local sample interactions at 1440, 390 and 320 px. Set VOID_WEB_URL to the loopback server and VOID_PLAYWRIGHT_MODULE to a local playwright-core entry if necessary.

@@ -21,6 +21,7 @@ from src.models.oauth import (
 MCP_SCOPES: Dict[str, str] = {
     "workspaces:read": "List workspaces and workspace members you have access to",
     "extensions:read": "Discover tools declared by consented applications in your workspace",
+    "extensions:actions": "Read or change app records through approved actions",
     "extensions:invoke": "Run approved read-only application tools in your workspace",
     "lattice:read": "Read Core resource titles and relationships in managed workspaces",
     "lattice:write": "Connect, disconnect, and manage Lattice relationships and private views in managed workspaces",

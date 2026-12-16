@@ -1,5 +1,7 @@
 # Extension architecture and application manifest v1
 
+**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+
 [ADR 0008](../decisions/0008-declarative-extension-contract-first.md) records the first contract decision. The [developer package](../../packages/app-specification/) contains the Draft 2020-12 JSON Schema, TypeScript types and validation sample. The strict server model in `apps/api/src/schemas/extension_manifest.py` is authoritative. The manifest is separate from Core REST DTOs and MCP OAuth scopes.
 
 ## Application and contribution contract

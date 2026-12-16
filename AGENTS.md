@@ -1,5 +1,7 @@
 # AGENTS.md — ROOT PROJECT CONTEXT & INSTRUCTION ROUTER
 
+**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](docs/state/PLATFORM_V2.md) and [migration guide](docs/architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+
 ## 1. Product Purpose & Non-Negotiable Foundations
 
 **VOID** is an elite, production-grade personal project, task, knowledge, competition, and collaboration management operating system. It provides an individual's single source of truth across their entire professional, technical, entrepreneurial, and competitive development lifecycle.

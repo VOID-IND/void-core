@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { centralMarketplaceEnabled, extensionRequest, marketAppHref, moduleHref, useHostedModules } from "./extension-client";
 
-type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read" | "lattice:read";
+type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read" | "lattice:read" | "actions:invoke" | "lattice:inspect" | "lattice:write" | "user:read";
 type Offer = {
   id: string;
   is_public?: boolean;
@@ -17,6 +17,8 @@ type Offer = {
     id: string; app_id: string; version: string; manifest_digest: string;
     manifest: {
       id: string; name: string; publisher: string; description?: string; permissions: { scopes: Scope[] };
+      tools?: {id:string; operation?:{type:string; collections?:string[]; allow?:string[]}|null}[];
+      storage?: { quota?: { records: number; bytes: number } };
       knowledgeProviders?: { id: string; title: string; collection: string; retrieval?: object | null }[];
     };
   };
@@ -30,6 +32,7 @@ type Action = { type: "install"; offer: Offer } | { type: "update"; installation
   { type: "uninstall"; name: string; installation: Installation } | { type: "withdraw"; offer: Offer };
 
 const scopeNames: Record<Scope, string> = {
+  "user:read": "Read your user ID and display name",
   "workspaces:read": "Read workspace details",
   "projects:read": "Show app views in projects you can access",
   "storage:read": "Read this app’s workspace storage",
@@ -37,6 +40,9 @@ const scopeNames: Record<Scope, string> = {
   "tools:discover": "List this app’s tools in the workspace catalog",
   "tools:invoke": "Run this app’s declared read-only tools",
   "knowledge:read": "Search this app’s declared knowledge collections",
+  "lattice:inspect": "Inspect accessible workspace graph titles and relationships",
+  "lattice:write": "Edit references owned by this app",
+  "actions:invoke": "Allow approved server actions to access declared records even when the app is closed",
   "lattice:read": "Show declared record titles and references in VOID Lattice",
   "intelligence:read": "Use eligible records from this app in VOID Intelligence answers",
 };
@@ -311,6 +317,9 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
             </Dialog.Description>
             {consentOffer && (
               <ul aria-label="Required permissions" className="space-y-2">
+                {consentOffer.version.manifest.storage?.quota && <li>Installation limit · {consentOffer.version.manifest.storage.quota.records} records / {consentOffer.version.manifest.storage.quota.bytes} bytes</li>}
+                {consentOffer.version.manifest.tools?.map(tool => tool.operation?.type === "action.v1" &&
+                  <li key={tool.id}>Action {tool.id} · {tool.operation.allow?.join(", ")} on {tool.operation.collections?.join(", ")}</li>)}
                 {consentOffer.version.manifest.permissions.scopes.map((scope) => (
                   <li key={scope} className="text-sm text-text-primary">
                     {scopeNames[scope]} <code className="break-words text-xs text-text-secondary">{scope}</code>

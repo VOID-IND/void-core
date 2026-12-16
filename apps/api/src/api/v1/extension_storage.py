@@ -179,3 +179,12 @@ async def replace_whiteboard(
     actor: Actor, db: DB, project_id: UUID | None = None,
 ):
     return await _save_whiteboard(workspace_id, installation_id, module_id, request, actor, db, project_id, record_id)
+
+
+@router.post("/commands")
+async def storage_command(request: Request, credential: Bearer, storage: Storage):
+    from src.services.storage_commands import Batch, execute, parse_command
+    cmd = parse_command(await read_bounded_body(request, "application/json", 262144))
+    token = credential.credentials if credential else ""
+    context = await storage.authorize(token, "storage:write" if isinstance(cmd, Batch) else "storage:read")
+    return ResponseEnvelope(data=await execute(storage, context, cmd, context.principal))

@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -481,7 +481,8 @@ class AppRegistryService:
         added = sorted(set(scopes) - set(installation.approved_scopes))
         # A new artifact can change which records and fields are disclosed with the same scope set.
         knowledge_review_required = "intelligence:read" in scopes or "lattice:read" in scopes
-        if (added or knowledge_review_required) and payload.approval is None:
+        reviewed_contract = tuple(map(int, release.manifest["platformApi"]["minimum"].split("."))) >= (1, 2, 0)
+        if (added or knowledge_review_required or reviewed_contract) and payload.approval is None:
             detail: dict[str, str | list[str] | bool] = {"code": "FRESH_CONSENT_REQUIRED", "added_scopes": added}
             if knowledge_review_required:
                 detail["knowledge_review_required"] = True
@@ -523,6 +524,16 @@ class AppRegistryService:
     ) -> tuple[WorkspaceAppInstallation, bool]:
         installation = await self._locked_installation(actor, workspace_id, installation_id, expected_revision)
         if installation.status != "revoked":
+            from src.models.lattice import references
+            from src.models.extension_storage import private_slots, receipts
+            ids = select(ExtensionRecord.id).where(ExtensionRecord.installation_id == installation.id)
+            await self.db.execute(references.delete().where(
+                references.c.workspace_id == workspace_id,
+                or_(references.c.record_id.in_(ids),
+                    and_(references.c.target_kind == "record", references.c.target_id.in_(ids))),
+            ))
+            for table in (private_slots, receipts):
+                await self.db.execute(table.delete().where(table.c.installation_id == installation.id))
             installation.status = "revoked"
             installation.approved_scopes = []
             installation.revision += 1

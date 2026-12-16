@@ -1,5 +1,7 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
+**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+
 ## Responsive web redesign · local · 2026-12-16
 The web client uses a new public shell, original artwork, interactive workspace and relationship examples, a searchable feature directory and dedicated privacy and terms pages. The account route group shares a two-panel layout. Dashboard tabs retain mounted content, and desktop users can collapse the sidebar to a shortcut rail. The public documentation is aligned with platform API 1.1.0, SDK 0.1.0, dashboard tabs and Lattice MCP. This change adds no database migrations, credentials or runtime dependencies.
 

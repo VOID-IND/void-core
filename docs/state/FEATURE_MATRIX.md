@@ -1,5 +1,7 @@
 # FEATURE MATRIX & REQUIREMENT TRACEABILITY — VOID
 
+**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+
 ## Requirement Status Legend
 - `Proposed`: Requirement defined.
 - `Approved`: Requirement approved by architect.

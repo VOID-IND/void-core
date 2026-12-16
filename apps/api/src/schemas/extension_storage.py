@@ -34,6 +34,7 @@ class StorageCollectionResponse(RegistryResponse):
 
 class StorageRecordResponse(RegistryResponse):
     id: UUID
+    revision: int = 1
     schema_version: int
     data: dict[str, JsonValue]
     created_at: datetime

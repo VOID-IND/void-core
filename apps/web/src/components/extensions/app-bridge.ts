@@ -21,6 +21,9 @@ export interface HostLimits {
 export const CORE_LIMITS: HostLimits = { maxRecordBytes: 16 * 1024, maxListLimit: 50, maxConcurrent: 4 };
 
 export interface AppContext {
+  capabilitiesVersion?: 2;
+  params?: {record: string; element: string | null};
+  user?: {id: string; displayName: string};
   protocol: typeof PROTOCOL_VERSION;
   app: { id: string; version: string };
   module: { id: string; type: "workspace.page" | "project.tab" };
@@ -35,6 +38,7 @@ export interface AppContext {
 
 export interface RecordItem {
   id: string;
+  revision?: number;
   schema_version: number;
   data: JsonObject;
   created_at: string;
@@ -47,7 +51,7 @@ export interface RecordPage {
 }
 
 export type ErrorCode =
-  | "bad_request" | "forbidden" | "not_found" | "limit_exceeded" | "revoked" | "unavailable" | "timeout" | "internal";
+  | "conflict" | "bad_request" | "forbidden" | "not_found" | "limit_exceeded" | "revoked" | "unavailable" | "timeout" | "internal";
 
 export class BridgeError extends Error {
   constructor(readonly code: ErrorCode, message: string) {
@@ -57,6 +61,11 @@ export class BridgeError extends Error {
 }
 
 export interface HostHandlers {
+  "storage.command"?: (p: JsonObject) => Promise<unknown>;
+  "host.graph"?: (p: JsonObject) => Promise<unknown>;
+  "host.preferences"?: (p: JsonObject) => Promise<unknown>;
+  "host.download"?: (p: {name:string; bytes:ArrayBuffer}) => Promise<boolean>;
+  "host.confirm"?: (p: {message:string}) => Promise<boolean>;
   "storage.list"?: (p: { collection: string; after?: string; limit?: number }) => Promise<RecordPage>;
   "storage.get"?: (p: { collection: string; recordId: string }) => Promise<RecordItem>;
   "storage.create"?: (p: { collection: string; data: JsonObject }) => Promise<RecordItem>;
@@ -79,6 +88,7 @@ export interface HostEndpoint {
 }
 
 const METHODS = new Set<string>([
+  "storage.command", "host.graph", "host.preferences", "host.download", "host.confirm",
   "storage.list", "storage.get", "storage.create", "storage.replace", "storage.remove", "ui.setTitle", "ui.toast",
 ]);
 

@@ -1,0 +1,4 @@
+# 0032 · Projected records and host capabilities
+Accepted for local development. Use independent child records with stable platform UUIDs and opt-in publication. Never traverse arbitrary nested JSON. A partition and collection can have only one projection, even across modules. Only an approved release declares mappings. Join endpoints to current visibility on both reads and mutations. An edge is directional, source-owned, singular per registered port, and changed by comparing its previous endpoint. Avoid writing data back into source applications during projection.
+
+Keep the opaque frame and existing CSP. Extend the message port additively with optional capabilities. Restrict navigation to resolved entities, recheck authorization on use, limit download content and require explicit trusted host interaction. Store preferences outside app records. Scope recovery by person, installation and partition. Development previews must not read installed state.
