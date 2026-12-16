@@ -164,9 +164,9 @@ function LinkedPublisher({ publisher, workspace, actorId }: {
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const build = githubBuildsEnabled && submitter?.getAttribute("value") === "build";
     const packageFile = values.get("package");
-    if (!build && (!(packageFile instanceof File) || packageFile.size === 0 || packageFile.size > 512 * 1024)) {
+    if (!build && (!(packageFile instanceof File) || packageFile.size === 0 || packageFile.size > 4 * 1024 * 1024)) {
       setFeedback("");
-      setError("Select a .voidapp package of up to 512 KiB.");
+      setError("Select a .voidapp package of up to 4 MiB.");
       return;
     }
     setBuilding(build);
