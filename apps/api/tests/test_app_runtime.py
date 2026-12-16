@@ -196,6 +196,22 @@ async def test_code_app_lifecycle(registry, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_code_app_packages_larger_than_512_kib_are_stored(registry, monkeypatch):
+    # Regression: the upload validator accepted 4 MiB code packages, but storage kept the 512 KiB declarative bound.
+    import base64, os
+    enable(monkeypatch)
+    manifest = app_manifest()
+    script = b"/*" + base64.b64encode(os.urandom(900 * 1024)) + b"*/"
+    raw = app_package(manifest, script=script)
+    assert 512 * 1024 < len(raw) < MAX_UPLOAD_BYTES
+    _, release, artifact = await publish_app(registry, manifest, raw)
+    installed = await install_for(registry, release, artifact, registry.workspace, registry.administrator)
+    package = await registry.client.get(module_url(registry, installed, suffix="/package"),
+                                        headers=session_headers(registry.administrator), params={"revision": installed["revision"]})
+    assert package.status_code == 200 and package.content == raw
+
+
+@pytest.mark.asyncio
 async def test_code_apps_stay_hidden_when_runtime_is_disabled(registry, monkeypatch):
     enable(monkeypatch)
     manifest = app_manifest()

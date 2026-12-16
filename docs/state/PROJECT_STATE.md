@@ -1,7 +1,9 @@
 # PROJECT STATE & ARCHITECTURAL LOG — VOID
 
-**Local platform 1.2 candidate** · Core migrations 0035–0037, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
+**Local platform 1.2 candidate** · Core migrations 0035–0038, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
 
+## Code-app package storage limit · local · 2026-12-16
+Migration `0038_app_artifact_size` widens `ck_registry_artifact_size` on `registry_app_artifacts.payload` from 512 KiB to 4 MiB. ADR 0030 raised the validated code-app package limit to 4 MiB (`app_artifact.MAX_APP_ARTIFACT_BYTES`) but left the 0014 check, so packages between 512 KiB and 4 MiB passed validation and then failed on insert with a 500. Declarative packages keep their 512 KiB limit in code. Found while installing AXIOM 0.3.0 (724 KB package). Not yet applied to production.
 ## Responsive web redesign · local · 2026-12-16
 The web client uses a new public shell, original artwork, interactive workspace and relationship examples, a searchable feature directory and dedicated privacy and terms pages. The account route group shares a two-panel layout. Dashboard tabs retain mounted content, and desktop users can collapse the sidebar to a shortcut rail. The public documentation is aligned with platform API 1.1.0, SDK 0.1.0, dashboard tabs and Lattice MCP. This change adds no database migrations, credentials or runtime dependencies.
 

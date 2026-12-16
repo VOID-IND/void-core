@@ -72,7 +72,8 @@ class RegistryAppArtifact(Base, RegistryRecord):
         UniqueConstraint("version_id", "digest", name="uq_registry_artifact_binding"),
         CheckConstraint("digest = encode(sha256(payload), 'hex')", name="ck_registry_artifact_digest"),
         CheckConstraint("storage_digest ~ '^[0-9a-f]{64}$'", name="ck_registry_artifact_storage_digest"),
-        CheckConstraint("octet_length(payload) BETWEEN 1 AND 524288", name="ck_registry_artifact_size"),
+        # Code-app packages may reach app_artifact.MAX_APP_ARTIFACT_BYTES (4 MiB); declarative ones are limited in code.
+        CheckConstraint("octet_length(payload) BETWEEN 1 AND 4194304", name="ck_registry_artifact_size"),
     )
 
     version_id: Mapped[uuid.UUID] = mapped_column(
