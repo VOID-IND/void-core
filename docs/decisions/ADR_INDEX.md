@@ -37,3 +37,4 @@ This index catalog tracks all consequential architectural decisions made in VOID
 - [0031 Transactional extension commands](0031-storage-actions.md)
 - [0032 Projected records and host capabilities](0032-projections-bridge.md)
 - [0033 Reviewed runtime assets and collaboration, design only](0033-reviewed-runtime-assets.md)
+- [0034 Reversible trash in Lattice](0034-reversible-trash.md)

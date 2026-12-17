@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 from sqlalchemy import delete, func, select, tuple_
 
-from src.models.extension_storage import ExtensionRecord as Record, receipts
+from src.models.extension_storage import ExtensionCollection, ExtensionRecord as Record, receipts
 from src.schemas.extension_manifest import Slug
 from src.schemas.extension_storage import StorageRecordResponse
 from src.services.extension_storage_schema import canonical_json, json_object
@@ -104,6 +104,38 @@ async def query_page(service, ctx, cmd):
             "next_cursor": str(rows[cmd.limit-1].id) if len(rows) > cmd.limit else None}
 
 
+async def remove_many(service, ctx, changes):
+    """Verify every target under lock before deleting any. Caller holds the installation lock."""
+    db = service.db
+    ids = [c.id for c in changes]
+    for change in changes:
+        service._declaration(ctx, change.collection)
+    collection = ExtensionCollection
+    rows = await db.execute(service._record_query(ctx)
+        .with_only_columns(Record.id, Record.revision, Record.collection_id, collection.name)
+        .join(collection, collection.id == Record.collection_id)
+        .where(Record.id.in_(ids), collection.workspace_id == ctx.workspace_id,
+               collection.installation_id == ctx.installation_id)
+        .order_by(Record.id).with_for_update(of=Record))
+    targets = {row.id: row for row in rows}
+    for change in changes:
+        row = targets.get(change.id)
+        if not row or row.name != change.collection:
+            raise HTTPException(404, "Record not found")
+        if row.revision != change.revision:
+            raise HTTPException(409, "Record revision conflict")
+    await db.execute(delete(Record).where(
+        Record.workspace_id == ctx.workspace_id, Record.installation_id == ctx.installation_id,
+        Record.context_key == ctx.context_key, Record.id.in_(ids)))
+    # Collections can be shared by multiple project partitions.
+    await db.execute(delete(collection).where(
+        collection.workspace_id == ctx.workspace_id, collection.installation_id == ctx.installation_id,
+        collection.id.in_({r.collection_id for r in targets.values()}),
+        ~select(Record.id).where(Record.collection_id == collection.id).exists()
+    ).execution_options(synchronize_session=False))
+    return [{"id": str(i), "removed": True} for i in ids]
+
+
 async def execute(service, ctx, cmd, principal):
     """Caller resolves consent first, holding the installation write lock for batches."""
     if isinstance(cmd, Quota):
@@ -128,7 +160,15 @@ async def execute(service, ctx, cmd, principal):
             raise HTTPException(429, "Retry ledger full")
     async with db.begin_nested() as sp:
         results = []
-        for change in cmd.changes:
+        changes = cmd.changes
+        if len(changes) > 1 and all(c.op == "create" and c.collection == changes[0].collection for c in changes):
+            rows = await service.create_many(ctx, changes[0].collection, [canonical_json(c.data) for c in changes])
+            results = [{"id": str(row.id), "revision": row.revision} for row in rows]
+            changes = []
+        elif len(changes) > 1 and all(c.op == "remove" for c in changes) and len({c.id for c in changes}) == len(changes):
+            results = await remove_many(service, ctx, changes)
+            changes = []
+        for change in changes:
             if change.id:
                 # Re-fetch under a row lock even if an earlier read is in the identity map.
                 row = await db.scalar(service._record_query(ctx).where(Record.id == change.id)

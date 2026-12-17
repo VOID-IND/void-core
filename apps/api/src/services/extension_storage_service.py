@@ -314,6 +314,42 @@ class ExtensionStorageService:
             .where(ExtensionRecord.workspace_id == context.workspace_id, ExtensionRecord.installation_id == context.installation_id))).one()
         return {"limits": limits, "used": {"records": count, "bytes": used}}
 
+    async def create_many(self, context: StorageContext, name: str, payloads: list[bytes]):
+        """Create a homogeneous batch under the caller's installation lock.
+
+        Child mappings require per-record parent checks and use the regular save path.
+        """
+        declaration = self._declaration(context, name)
+        document = await self.db.scalar(select(RegistryAppVersion.manifest).join(
+            RegistryAppArtifact, RegistryAppArtifact.version_id == RegistryAppVersion.id
+        ).where(RegistryAppArtifact.id == context.artifact_id))
+        if any(m["collection"] == name and m.get("parentCollection") for m in document.get("elements", [])):
+            return [await self.save(context, name, raw) for raw in payloads]
+        schema = (await self._schemas(context.artifact_id, {declaration.schemaPath}))[declaration.schemaPath]
+        try:
+            validated = await run_in_threadpool(lambda: [validate_record(raw, schema) for raw in payloads])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        usage = await self.usage(context, document)
+        used, limits = usage["used"], usage["limits"]
+        if (used["records"] + len(validated) > limits["records"]
+                or used["bytes"] + sum(size for _, size in validated) > limits["bytes"]):
+            raise HTTPException(409, "Installation storage quota exceeded.")
+        collection = await self._collection(context, name)
+        if collection is None:
+            collection = ExtensionCollection(workspace_id=context.workspace_id,
+                                             installation_id=context.installation_id, name=name)
+            self.db.add(collection)
+            await self.db.flush()
+        records = [ExtensionRecord(
+            workspace_id=context.workspace_id, installation_id=context.installation_id,
+            collection_id=collection.id, context_key=context.context_key, schema_version=declaration.schemaVersion,
+            data=data, size_bytes=size, updated_at=datetime.now(timezone.utc),
+        ) for data, size in validated]
+        self.db.add_all(records)
+        await self.db.flush()
+        return records
+
     async def save(
         self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None
     ) -> ExtensionRecord:

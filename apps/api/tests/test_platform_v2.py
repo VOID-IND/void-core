@@ -41,6 +41,7 @@ async def test_atomic(registry, monkeypatch):
     cmd = batch(create("a"),create("b"))
     await call(cmd,403,registry.second_owner)
     await call(batch(create("a"),dict(create("b"),data={})),422)
+    await call(batch(create("a"), create("b"), create("c")), 409)
     assert (await call({"op":"quota"}))["used"]["records"] == 0
     await call(dict(cmd,dryRun=True))
     assert (await call({"op":"quota"}))["used"]["records"] == 0
@@ -56,6 +57,16 @@ async def test_atomic(registry, monkeypatch):
     change = dict(create("x"),op="replace",**result["changes"][0])
     assert (await call(batch(change,key="write-ok")))["changes"][0]["revision"] == 2
     await call(batch(change,key="old-write"),409)
+    a, b = [dict(op="remove", collection="tasks", **item) for item in result["changes"]]
+    await call(batch(b, a, key="stale-remove"), 409)
+    removal = batch(b, dict(a, revision=2), key="batch-remove")
+    await call(removal, 403, registry.second_owner)
+    await call(dict(removal, dryRun=True))
+    assert (await call({"op":"quota"}))["used"]["records"] == 2
+    removed = await call(removal)
+    assert removed == await call(removal)
+    assert [r["id"] for r in removed["changes"]] == [b["id"], a["id"]]
+    assert (await call({"op":"quota"}))["used"]["records"] == 0
 
 
 @pytest.mark.asyncio

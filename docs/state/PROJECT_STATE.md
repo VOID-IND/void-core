@@ -2,6 +2,13 @@
 
 **Local platform 1.2 candidate** · Core migrations 0035–0038, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
 
+## Reversible trash and batch storage · local · 2026-12-17
+
+ADR 0034 hides trashed extension records and their children until restore. Homogeneous create and
+remove batches share database work under the installation lock. Child inserts retain parent validation.
+Pair with AXIOM 0.4.2. No migration or environment change. Run test_platform_v2, test_lattice,
+test_extension_tools and the AXIOM disposable Core test before rollout.
+
 ## Code-app package storage limit · local · 2026-12-16
 Migration `0038_app_artifact_size` widens `ck_registry_artifact_size` on `registry_app_artifacts.payload` from 512 KiB to 4 MiB. ADR 0030 raised the validated code-app package limit to 4 MiB (`app_artifact.MAX_APP_ARTIFACT_BYTES`) but left the 0014 check, so packages between 512 KiB and 4 MiB passed validation and then failed on insert with a 500. Declarative packages keep their 512 KiB limit in code. Found while installing AXIOM 0.3.0 (724 KB package). Not yet applied to production.
 ## Responsive web redesign · local · 2026-12-16

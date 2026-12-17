@@ -12,6 +12,7 @@ from src.models.task import TaskAssignee
 from src.models.access_grant import ResourceAccessGrant as Grant
 from src.services.authorization_service import AuthorizationService, ROLE_CAPABILITIES, RESOURCE_ROLE_CAPABILITIES
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.core.config import settings
 from src.models.app_registry import RegistryAppArtifact, WorkspaceAppInstallation
@@ -112,6 +113,12 @@ def projection(db, actor, workspace, role, core_only=False):
         module = func.jsonb_array_elements(manifest["modules"]).table_valued(column("value", JSONB)).lateral()
         spec = mapping.c.value
         record = ExtensionRecord
+        parent = aliased(ExtensionRecord)
+        # Reversible trash is a projection filter. Preserve identities and references until purge.
+        def in_trash(row):
+            return and_(row.data.contains({"state": "trashed"}),
+                        func.jsonb_typeof(row.data["trashedAt"]) == "string").is_(True)
+
         title = record.data.op("->>", return_type=String)(spec["titleField"].astext)
         project = module.c.value["type"].astext == "project.tab"
         can_manage = manager and not actor.is_private_member
@@ -130,11 +137,17 @@ def projection(db, actor, workspace, role, core_only=False):
                                                     ExtensionCollection.workspace_id == workspace))
                      .join(record, and_(record.collection_id == ExtensionCollection.id,
                                         record.workspace_id == workspace, record.installation_id == releases.c.id))
+                     .outerjoin(parent, and_(parent.id == record.parent_id,
+                                              parent.workspace_id == workspace,
+                                              parent.installation_id == record.installation_id,
+                                              parent.context_key == record.context_key))
                      .outerjoin(Project, and_(record.context_key == literal("project:") + cast(Project.id, String),
                                               Project.workspace_id == workspace, Project.is_deleted.is_(False)))
                      .where(or_(and_(project, Project.id.is_not(None), readable("project", Project.id)),
                                 and_(module.c.value["type"].astext == "workspace.page",
                                      record.context_key == "workspace", can_manage)),
+                            ~in_trash(record),
+                            or_(record.parent_id.is_(None), and_(parent.id.is_not(None), ~in_trash(parent))),
                             func.jsonb_typeof(record.data.op("->")(spec["titleField"].astext)) == "string",
                             or_(spec["publishedField"].astext.is_(None),
                                 record.data.op("->")(spec["publishedField"].astext) == func.to_jsonb(literal(True))),

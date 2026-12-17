@@ -61,6 +61,7 @@
 | **EXT-018** | Discover apps in Market and manage workspace installations in My Apps | `docs/decisions/0025-workspace-market-experience.md` | `Verified` | Workspace browse boundaries, listing withdrawal and fresh reinstall | Dashboard Market and My Apps | Extension platform |
 | **EXT-019** | Opt in to developer access and publish globally through a separate Control administrator | `docs/decisions/0026-central-marketplace-control.md`, `docs/decisions/0027-control-password-sign-in.md` | `Verified` | Throttled password sign-in, revocable admin session, disabled workspace approval, artifact pin and workspace install consent | Core integration tests and independent Control app | Extension platform |
 | **EXT-020** | Self-service public and private marketplace source linking | `docs/decisions/0028-marketplace-self-service-source.md` | `Verified` | Publisher proof, scoped GitHub installation access, approval recheck, reviewer-only archive | Local API, GitHub HTTP fixture and Control tests | Extension platform |
+| **EXT-021** | Reversible Lattice trash and batched storage | `docs/decisions/0034-reversible-trash.md` | `Verified` | Scoped parent visibility, revision locks and quota | Disposable PostgreSQL and AXIOM lifecycle tests | Extension platform |
 
 ## VOID Lattice · local preview · 2026-12-14
 
