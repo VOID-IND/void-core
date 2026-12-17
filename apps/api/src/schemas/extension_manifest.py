@@ -45,10 +45,10 @@ Title = Annotated[
     str, StringConstraints(min_length=1, max_length=80, pattern=r"\S"), AfterValidator(_database_text)
 ]
 Scope = Literal[
-    "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke",
+    "workspaces:read", "projects:read", "storage:read", "storage:write", "tools:discover", "tools:invoke", "tools:execute",
     "knowledge:read", "intelligence:read", "lattice:read", "actions:invoke", "lattice:inspect", "lattice:write", "user:read",
 ]
-MAX_SCOPES = 13
+MAX_SCOPES = 14
 RecordField = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")]
 Description = Annotated[
     str, StringConstraints(min_length=1, max_length=400, pattern=r"\S"), AfterValidator(_database_text)
@@ -99,11 +99,26 @@ class ActionDefinition(ManifestModel):
     allow: Annotated[list[Literal["get", "query", "create", "replace", "remove"]], Field(min_length=1, max_length=5)]
 
 
+class PlannerDefinition(ActionDefinition):
+    type: Literal["planner.v1"]
+    inputSchema: dict
+    outputSchema: dict
+
+    @field_validator("inputSchema", "outputSchema")
+    @classmethod
+    def bounded_schema(cls, schema):
+        from src.services.extension_storage_schema import collection_validator, canonical_json
+        if schema.get("type") != "object" or schema.get("additionalProperties") is not False:
+            raise ValueError("Planner schemas must be closed objects")
+        collection_validator(canonical_json(schema))
+        return schema
+
+
 class ToolContribution(ManifestModel):
     id: Slug
     title: Title
     description: Description
-    operation: ToolOperation | ActionDefinition | None = None
+    operation: ToolOperation | ActionDefinition | PlannerDefinition | None = None
 
     @model_serializer(mode="wrap")
     def serialize_tool(self, handler: SerializerFunctionWrapHandler):
@@ -238,6 +253,8 @@ class ExtensionManifest(ManifestModel):
         paths.update(module.entry for module in self.modules if module.entry is not None)
         if isinstance(self.runtime, SandboxRuntime):
             paths.add(self.runtime.entry)
+            if any(isinstance(t.operation, PlannerDefinition) for t in self.tools):
+                paths.add("app/tools.js")
             if self.runtime.styles is not None:
                 paths.add(self.runtime.styles)
         return paths
@@ -340,6 +357,10 @@ class ExtensionManifest(ManifestModel):
         actions = [op for op in operations if isinstance(op, ActionDefinition)]
         if bool(actions) != ("actions:invoke" in scopes):
             raise ValueError("actions require actions:invoke consent")
+        if "tools:execute" in scopes and getattr(self.runtime, "entry", None) == "app/tools.js":
+            raise ValueError("Planner and UI must be separate")
+        if any(isinstance(op, PlannerDefinition) for op in actions) != ("tools:execute" in scopes):
+            raise ValueError("Isolated tools require matching tools:execute consent")
         for op in actions:
             _unique(op.allow, "action primitives")
             _unique(op.collections, "action collections")

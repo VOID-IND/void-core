@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     SANDBOXED_EXTENSION_UI_ENABLED: bool = False
     # Code apps built with @void-platform/sdk (`runtime.type: "sandbox"`).
     APP_RUNTIME_ENABLED: bool = False
+    ISOLATED_TOOLS_ENABLED: bool = False
     # Unreviewed, creator-only live previews driven by `void dev --live`.
     DEV_SESSIONS_ENABLED: bool = False
     PRIVATE_MARKETPLACE_ENABLED: bool = False

@@ -12,6 +12,7 @@ const MAX_APP_EXPANDED = 8 * 1024 * 1024;
 const appScript = /^app\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.js$/;
 const appStyle = /^app\/(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)*[a-z0-9]+(?:[-_][a-z0-9]+)*\.css$/;
 function memberLimit(path) {
+  if (path === "app/tools.js") return 1024 * 1024;
   if (appScript.test(path)) return 5 * 1024 * 1024;
   if (appStyle.test(path)) return 1024 * 1024;
   return 256 * 1024;
@@ -70,6 +71,7 @@ async function packageDirectory(directory) {
         manifest.modules.some((module) => module.entry !== undefined)))) {
     throw new Error("Manifest module or collection paths are outside the supported package layout.");
   }
+  if (sandbox && manifest.tools?.some(t => t.operation?.type === "planner.v1")) bundle.push("app/tools.js");
   const entries = { "manifest.json": manifestBytes };
   let expanded = manifestBytes.length;
   for (const path of [...new Set([...modules, ...schemas, ...bundle])].sort()) {

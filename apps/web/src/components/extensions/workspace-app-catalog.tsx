@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { centralMarketplaceEnabled, extensionRequest, marketAppHref, moduleHref, useHostedModules } from "./extension-client";
 
-type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "knowledge:read" | "intelligence:read" | "lattice:read" | "actions:invoke" | "lattice:inspect" | "lattice:write" | "user:read";
+type Scope = "workspaces:read" | "projects:read" | "storage:read" | "storage:write" | "tools:discover" | "tools:invoke" | "tools:execute" | "knowledge:read" | "intelligence:read" | "lattice:read" | "actions:invoke" | "lattice:inspect" | "lattice:write" | "user:read";
 type Offer = {
   id: string;
   is_public?: boolean;
@@ -38,10 +38,11 @@ const scopeNames: Record<Scope, string> = {
   "storage:read": "Read this app’s workspace storage",
   "storage:write": "Write to this app’s workspace storage",
   "tools:discover": "List this app’s tools in the workspace catalog",
-  "tools:invoke": "Run this app’s declared read-only tools",
+  "tools:invoke": "Run this app’s declared tools",
   "knowledge:read": "Search this app’s declared knowledge collections",
   "lattice:inspect": "Inspect accessible workspace graph titles and relationships",
   "lattice:write": "Edit references owned by this app",
+  "tools:execute": "Run reviewed app tools outside the browser. Authorized agents can read and change approved app records.",
   "actions:invoke": "Allow approved server actions to access declared records even when the app is closed",
   "lattice:read": "Show declared record titles and references in VOID Lattice",
   "intelligence:read": "Use eligible records from this app in VOID Intelligence answers",
@@ -318,7 +319,7 @@ export function WorkspaceAppCatalog({ workspaceId, view, canManage, appKey }: {
             {consentOffer && (
               <ul aria-label="Required permissions" className="space-y-2">
                 {consentOffer.version.manifest.storage?.quota && <li>Installation limit · {consentOffer.version.manifest.storage.quota.records} records / {consentOffer.version.manifest.storage.quota.bytes} bytes</li>}
-                {consentOffer.version.manifest.tools?.map(tool => tool.operation?.type === "action.v1" &&
+                {consentOffer.version.manifest.tools?.map(tool => (tool.operation?.type === "action.v1" || tool.operation?.type === "planner.v1") &&
                   <li key={tool.id}>Action {tool.id} · {tool.operation.allow?.join(", ")} on {tool.operation.collections?.join(", ")}</li>)}
                 {consentOffer.version.manifest.permissions.scopes.map((scope) => (
                   <li key={scope} className="text-sm text-text-primary">

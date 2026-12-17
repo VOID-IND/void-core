@@ -5,6 +5,8 @@ export type ExtensionScopeV1 =
   | "storage:write"
   | "tools:discover"
   | "tools:invoke"
+  | "tools:execute"
+  | "actions:invoke"
   | "knowledge:read"
   | "intelligence:read";
 
@@ -14,7 +16,7 @@ export interface ExtensionModuleV1 {
   id: string;
   type: ExtensionModuleTypeV1;
   title: string;
-  entry: string;
+  entry?: string;
 }
 
 export interface ExtensionCollectionV1 {
@@ -27,7 +29,11 @@ export interface ExtensionToolV1 {
   id: string;
   title: string;
   description: string;
-  operation?: { type: "storage.count"; collection: string } | null;
+  operation?: { type: "storage.count"; collection: string } | ({
+    moduleId: string;
+    collections: string[];
+    allow: ("get" | "query" | "create" | "replace" | "remove")[];
+  } & ({type:"action.v1"} | {type:"planner.v1"; inputSchema:object; outputSchema:object})) | null;
 }
 
 export interface ExtensionKnowledgeProviderV1 {
@@ -67,7 +73,7 @@ export interface ExtensionManifestV1 {
   };
   runtime: {
     type: "declarative";
-  };
+  } | { type: "sandbox"; entry: string; styles?: string };
   storage: {
     collections: ExtensionCollectionV1[];
   };

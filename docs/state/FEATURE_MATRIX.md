@@ -62,6 +62,7 @@
 | **EXT-019** | Opt in to developer access and publish globally through a separate Control administrator | `docs/decisions/0026-central-marketplace-control.md`, `docs/decisions/0027-control-password-sign-in.md` | `Verified` | Throttled password sign-in, revocable admin session, disabled workspace approval, artifact pin and workspace install consent | Core integration tests and independent Control app | Extension platform |
 | **EXT-020** | Self-service public and private marketplace source linking | `docs/decisions/0028-marketplace-self-service-source.md` | `Verified` | Publisher proof, scoped GitHub installation access, approval recheck, reviewer-only archive | Local API, GitHub HTTP fixture and Control tests | Extension platform |
 | **EXT-021** | Reversible Lattice trash and batched storage | `docs/decisions/0034-reversible-trash.md` | `Verified` | Scoped parent visibility, revision locks and quota | Disposable PostgreSQL and AXIOM lifecycle tests | Extension platform |
+| **EXT-022** | Isolated MCP application planners | ADR 0035 | Hosted opt-in, verified locally | Reviewed digest, fresh consent, bounded guest and atomic storage | OAuth MCP and AXIOM editor | Extension platform |
 
 ## VOID Lattice · local preview · 2026-12-14
 

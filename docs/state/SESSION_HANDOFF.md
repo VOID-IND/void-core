@@ -1,5 +1,12 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
+## Isolated MCP planners · 2026-12-17
+
+[ADR 0035](../decisions/0035-isolated-planners.md) adds opt-in planner.v1 to Core and VDK 0.3.0.
+AXIOM 0.5.0 exercises G1 for workspace generic graph creation and limited edits via OAuth MCP.
+Vercel production uses a deny-all Sandbox per invocation. Local driver and MCP tests passed. Live Vercel and ChatGPT verification pending.
+No migration or package publication. Earlier platform notes below describe the original baseline.
+
 **Local platform 1.2 candidate** · Core migrations 0035–0038, SDK 0.2.0, reviewed actions, storage commands, Lattice projections and host capabilities. See the [compatibility matrix](../state/PLATFORM_V2.md) and [migration guide](../architecture/PLATFORM_API_1_2.md). Keep production and published versions separate. Workers, split bundles, presence and UTF-8 accounting remain designs.
 
 ## Reversible trash and batch storage · local · 2026-12-17

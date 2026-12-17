@@ -34,8 +34,15 @@ class InstalledToolPage(RegistryResponse):
     next_cursor: UUID | None
 
 
+class Plan(RegistryRequest):
+    op: Literal["plan"]
+    key: str = Field(pattern=r"^[a-zA-Z0-9_-]{8,96}$")
+    input: dict
+    dryRun: bool = Field(False, strict=True)
+
+
 class ToolInvocationTarget(RegistryRequest):
-    command: Batch | Get | Query | None = None
+    command: Batch | Get | Query | Plan | None = None
     project_id: UUID | None = None
     installation_revision: Revision
     artifact_digest: Digest
@@ -62,6 +69,10 @@ class BatchResult(RegistryResponse):
     dryRun: bool
 
 
+class PlannerResult(BatchResult):
+    output: dict
+
+
 class ToolInvocationResponse(RegistryResponse):
     invocation_id: UUID
     installation_id: UUID
@@ -70,7 +81,7 @@ class ToolInvocationResponse(RegistryResponse):
     artifact_digest: Digest
     tool_id: Slug
     count: int | None = None
-    result: BatchResult | StorageRecordPage | StorageRecordResponse | None = None
+    result: PlannerResult | BatchResult | StorageRecordPage | StorageRecordResponse | None = None
 
     @model_serializer(mode="wrap")
     def serialize_output(self, handler):

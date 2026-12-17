@@ -351,7 +351,7 @@ class ExtensionStorageService:
         return records
 
     async def save(
-        self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None
+        self, context: StorageContext, name: str, raw: bytes, record_id: UUID | None = None, *, reserved_id: UUID | None = None
     ) -> ExtensionRecord:
         declaration = self._declaration(context, name)
         record = await self.get(context, name, record_id) if record_id is not None else None
@@ -414,6 +414,8 @@ class ExtensionStorageService:
                 parent_id=parent_id, collection_id=collection.id, context_key=context.context_key, schema_version=declaration.schemaVersion,
                 data=data, size_bytes=size, updated_at=now,
             )
+            if reserved_id is not None:
+                record.id = reserved_id
             self.db.add(record)
         else:
             record.revision += 1

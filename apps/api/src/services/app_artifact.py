@@ -28,6 +28,8 @@ MAX_UPLOAD_BYTES = MAX_APP_ARTIFACT_BYTES
 
 
 def member_limit(path: str) -> int:
+    if path == "app/tools.js":
+        return 1024 * 1024
     if path.startswith("app/") and path.endswith(".js"):
         return MAX_APP_SCRIPT_BYTES
     if path.startswith("app/") and path.endswith(".css"):

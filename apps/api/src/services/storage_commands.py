@@ -136,7 +136,7 @@ async def remove_many(service, ctx, changes):
     return [{"id": str(i), "removed": True} for i in ids]
 
 
-async def execute(service, ctx, cmd, principal):
+async def execute(service, ctx, cmd, principal, *, planner=None):
     """Caller resolves consent first, holding the installation write lock for batches."""
     if isinstance(cmd, Quota):
         return await service.usage(ctx)
@@ -160,8 +160,11 @@ async def execute(service, ctx, cmd, principal):
             raise HTTPException(429, "Retry ledger full")
     async with db.begin_nested() as sp:
         results = []
-        changes = cmd.changes
-        if len(changes) > 1 and all(c.op == "create" and c.collection == changes[0].collection for c in changes):
+        if planner:
+            changes, reserved, output = await planner()
+        else:
+            changes = cmd.changes
+        if not planner and len(changes) > 1 and all(c.op == "create" and c.collection == changes[0].collection for c in changes):
             rows = await service.create_many(ctx, changes[0].collection, [canonical_json(c.data) for c in changes])
             results = [{"id": str(row.id), "revision": row.revision} for row in rows]
             changes = []
@@ -182,9 +185,13 @@ async def execute(service, ctx, cmd, principal):
                 await service.remove(ctx, change.collection, change.id)
                 results.append({"id": str(change.id), "removed": True})
             else:
-                saved = await service.save(ctx, change.collection, canonical_json(change.data), change.id)
+                allocated = reserved[len(results)] if planner and change.op == "create" else None
+                saved = await service.save(ctx, change.collection, canonical_json(change.data), change.id,
+                                           reserved_id=allocated)
                 results.append({"id": str(saved.id), "revision": saved.revision})
         result = {"changes": results, "dryRun": cmd.dryRun}
+        if planner:
+            result["output"] = output
         if cmd.dryRun:
             await sp.rollback()
         else:

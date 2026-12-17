@@ -480,7 +480,7 @@ class AppRegistryService:
         scopes = self._scopes(release)
         added = sorted(set(scopes) - set(installation.approved_scopes))
         # A new artifact can change which records and fields are disclosed with the same scope set.
-        knowledge_review_required = "intelligence:read" in scopes or "lattice:read" in scopes
+        knowledge_review_required = bool({"intelligence:read", "lattice:read", "tools:execute"} & set(scopes))
         reviewed_contract = tuple(map(int, release.manifest["platformApi"]["minimum"].split("."))) >= (1, 2, 0)
         if (added or knowledge_review_required or reviewed_contract) and payload.approval is None:
             detail: dict[str, str | list[str] | bool] = {"code": "FRESH_CONSENT_REQUIRED", "added_scopes": added}

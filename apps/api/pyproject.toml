@@ -5,6 +5,7 @@ description = "VOID Operating System — Core FastAPI Backend"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "vercel-sandbox==1.5.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.10.0",

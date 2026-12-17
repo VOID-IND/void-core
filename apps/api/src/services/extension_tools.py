@@ -21,6 +21,7 @@ from src.schemas.extension_tools import (
 from src.services.app_registry_service import AppRegistryService
 from src.services.authorization_service import AuthorizationService
 from src.services.extension_installations import consented_installations
+from src.services.isolated_tools import enabled, run_planner
 from src.services.extension_storage_service import ExtensionStorageService, StorageContext
 
 DISCOVERY_SCOPE = "tools:discover"
@@ -58,6 +59,7 @@ async def discover_installed_tools(
                 version_id=version_id, version=manifest.version, artifact_digest=digest, tool=tool,
             )
             for tool in manifest.tools
+            if not tool.operation or tool.operation.type != "planner.v1" or enabled()
         )
     cursor = rows[request.limit - 1][0] if len(rows) > request.limit else None
     return InstalledToolPage(items=found, next_cursor=cursor)
@@ -118,6 +120,8 @@ async def invoke_installed_tool(
         request.workspace_id, installation_id, artifact_id,
         {collection.name: collection for collection in manifest.storage.collections},
     )
+    if getattr(request.command, "op", None) == "plan" and tool.operation.type != "planner.v1":
+        return await reject(422, "invalid_input", "This tool does not accept a plan.")
     count = result = None
     if tool.operation.type == "storage.count":
         if request.command is not None or request.project_id is not None:
@@ -127,10 +131,13 @@ async def invoke_installed_tool(
         from src.services.actions import run_action
         try:
             async with db.begin_nested():
-                result = await run_action(db, actor, request, tool.operation, context)
+                if tool.operation.type == "planner.v1":
+                    result = await run_planner(db, actor, request, tool.operation, context)
+                else:
+                    result = await run_action(db, actor, request, tool.operation, context)
         except HTTPException as exc:
             return await reject(exc.status_code, "action_rejected", str(exc.detail))
-        except (ValueError, TypeError, OverflowError):
+        except (ValueError, TypeError, OverflowError, RecursionError):
             return await reject(422, "invalid_input", "Invalid action input.")
     entry = ExtensionToolInvocation(**evidence, outcome="succeeded")
     db.add(entry)

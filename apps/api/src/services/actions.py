@@ -1,6 +1,5 @@
 """Only reviewed action definitions enter this interpreter. No executable app bytes."""
 from dataclasses import replace
-from typing import Protocol
 from sqlalchemy import select
 from fastapi import HTTPException
 
@@ -12,10 +11,6 @@ from src.services.extension_storage_schema import canonical_json
 from src.services.extension_storage_service import ExtensionStorageService
 from src.services.storage_commands import Batch, Get, Query, execute, parse_command
 
-
-class IsolatedPlanner(Protocol):
-    """Future out-of-process adapter. Returned proposals must still pass run_action."""
-    async def propose(self, digest: str, inputs: bytes) -> Batch: ...
 
 
 async def run_action(db, actor, request, operation: ActionDefinition, context):

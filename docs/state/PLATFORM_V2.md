@@ -1,4 +1,11 @@
 # Platform API 1.2 · implementation plan and compatibility matrix
+
+## Isolated MCP planners · 2026-12-17
+
+[ADR 0035](../decisions/0035-isolated-planners.md) adds opt-in planner.v1 to Core and VDK 0.3.0.
+AXIOM 0.5.0 exercises G1 for workspace generic graph creation and limited edits via OAuth MCP.
+Vercel production uses a deny-all Sandbox per invocation. Local driver and MCP tests passed. Live Vercel and ChatGPT verification pending.
+No migration or package publication. Earlier platform notes below describe the original baseline.
 Reviewed Core a43c925, SDK 4cd8476 and the local orbit-axiom manifest and schemas. The gap report describes intended application behavior too. Its local checkout does not contain a complete release bundle. Tests must use actual schema files, and clearly distinguish a test harness from a shipped editor.
 
 |Stage|Gap|Source finding and planned resolution|

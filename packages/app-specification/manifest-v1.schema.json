@@ -407,6 +407,7 @@
               "storage:write",
               "tools:discover",
               "tools:invoke",
+              "tools:execute",
               "knowledge:read",
               "intelligence:read",
               "lattice:read",
@@ -417,7 +418,7 @@
             ],
             "type": "string"
           },
-          "maxItems": 13,
+          "maxItems": 14,
           "title": "Scopes",
           "type": "array",
           "uniqueItems": true
@@ -548,6 +549,9 @@
               "$ref": "#/$defs/ActionDefinition"
             },
             {
+              "$ref": "#/$defs/PlannerDefinition"
+            },
+            {
               "type": "null"
             }
           ],
@@ -583,6 +587,69 @@
         "collection"
       ],
       "title": "ToolOperation",
+      "type": "object"
+    },
+    "PlannerDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "planner.v1",
+          "title": "Type",
+          "type": "string"
+        },
+        "moduleId": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "title": "Moduleid",
+          "type": "string"
+        },
+        "collections": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Collections",
+          "type": "array"
+        },
+        "allow": {
+          "items": {
+            "enum": [
+              "get",
+              "query",
+              "create",
+              "replace",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Allow",
+          "type": "array"
+        },
+        "inputSchema": {
+          "additionalProperties": true,
+          "title": "Inputschema",
+          "type": "object"
+        },
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "Outputschema",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "moduleId",
+        "collections",
+        "allow",
+        "inputSchema",
+        "outputSchema"
+      ],
+      "title": "PlannerDefinition",
       "type": "object"
     }
   },
