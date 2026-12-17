@@ -211,6 +211,8 @@ export function AppFrame({ operations, title, loadPackage, expectedDigest, conte
           title={title}
           // No allow-same-origin: the app gets an opaque origin and no access to VOID's storage or cookies.
           sandbox="allow-scripts allow-forms"
+          allow="fullscreen"
+          allowFullScreen
           referrerPolicy="no-referrer"
           className="block min-h-[32rem] w-full flex-1 border border-border-primary bg-canvas"
           srcDoc={loaded.html}
