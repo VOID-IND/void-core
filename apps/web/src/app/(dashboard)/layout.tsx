@@ -391,7 +391,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   };
 
   const navItemClass = (href: string) => {
-    const active = href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(href + "/");
+    const active =
+      href === "/dashboard" || href === "/dashboard/apps"
+        ? pathname === href
+        : pathname === href || pathname.startsWith(href + "/");
     return `workspace-item flex items-center gap-2.5 px-2 py-1.5 rounded-[6px] transition-colors ${
       active
         ? "workspace-current bg-surface-secondary text-text-primary font-medium"
